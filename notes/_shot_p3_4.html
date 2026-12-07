@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phase 3 · Architecture Styles and How Services Talk</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/viz.js"></script>
+</head>
+<body data-phase="3">
+<div class="layout">
+<nav class="toc"></nav>
+<main>
+
+<section class="topic" id="realtime">
+  <h2>Real time communication: polling, long polling, SSE and WebSockets</h2>
+<div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Short polling","text":"Time flows downward. Same chat app in each tab: a friend sends you a message at some random moment.","viz":"sequence","opts":{"title":"Short polling: are we there yet?","pad":120,"rowH":36,"actors":[{"id":"c","label":"Client"},{"id":"s","label":"Server","tone":"green"}],
+  "messages":[
+   {"from":"c","to":"s","label":"GET /messages?since=41","note":"Every 5 seconds the client asks if there is anything new."},
+   {"from":"s","to":"c","label":"200 [] (nothing)","dashed":true,"tone":"muted","note":"Usually the answer is no. A full HTTP request and response wasted."},
+   {"from":"c","to":"s","label":"GET /messages?since=41","note":"5 seconds later, ask again."},
+   {"from":"s","to":"c","label":"200 [] (nothing)","dashed":true,"tone":"muted","note":"Still nothing. Multiply this by a million users."},
+   {"from":"s","to":"s","label":"friend's message arrives","note":"A message lands on the server, but the client is between polls, so it just sits there."},
+   {"from":"c","to":"s","label":"GET /messages?since=41","note":"The next poll finally comes round."},
+   {"from":"s","to":"c","label":"200 [hi there]","dashed":true,"tone":"green","note":"Delivered, but up to a whole interval late. Simple, wasteful, and fine for a dashboard refreshing every minute."}
+  ]}},
+ {"label":"Long polling","viz":"sequence","opts":{"title":"Long polling: the server waits to answer","pad":120,"rowH":36,"actors":[{"id":"c","label":"Client"},{"id":"s","label":"Server","tone":"green"}],
+  "messages":[
+   {"from":"c","to":"s","label":"GET /messages (wait up to 30s)","note":"The client asks, and the server does not reply straight away."},
+   {"from":"s","to":"s","label":"hold request open ...","note":"The server parks the request, keeping the connection (and on thread per request servers, a thread) busy."},
+   {"from":"s","to":"s","label":"friend's message arrives","note":"A message arrives while the request is held."},
+   {"from":"s","to":"c","label":"200 [hi there]","dashed":true,"tone":"green","note":"The server answers <b>immediately</b>. Near real time with plain HTTP."},
+   {"from":"c","to":"s","label":"GET /messages (wait up to 30s)","note":"The client instantly asks again, so there is almost always a request waiting on the server."},
+   {"from":"s","to":"c","label":"200 [] after 30s timeout","dashed":true,"tone":"muted","note":"If nothing happens, the server times out with an empty reply and the cycle repeats. Fewer wasted calls than short polling."}
+  ]}},
+ {"label":"SSE","viz":"sequence","opts":{"title":"Server sent events: one way live stream","pad":120,"rowH":36,"actors":[{"id":"c","label":"Client"},{"id":"s","label":"Server","tone":"green"}],
+  "messages":[
+   {"from":"c","to":"s","label":"GET /scores (event stream)","note":"One ordinary HTTP request asking for an event stream."},
+   {"from":"s","to":"c","label":"200, connection stays open","dashed":true,"tone":"green","note":"The response never really ends. The server keeps the connection and writes to it whenever it wants."},
+   {"from":"s","to":"c","label":"event: score 120/3","dashed":true,"tone":"green","note":"Push, push, push. No new requests needed."},
+   {"from":"s","to":"c","label":"event: wicket! 120/4","dashed":true,"tone":"green","note":"Perfect for live scores, notifications and streaming LLM tokens."},
+   {"from":"c","to":"c","label":"connection drops, auto reconnect","note":"The browser's EventSource reconnects by itself and sends the last event id it saw."},
+   {"from":"s","to":"c","label":"event: score 124/4","dashed":true,"tone":"green","note":"Only server to client. If the client needs to send something, it uses a normal HTTP request."}
+  ]}},
+ {"label":"WebSocket","viz":"sequence","opts":{"title":"WebSocket: a two way tunnel","pad":120,"rowH":36,"actors":[{"id":"c","label":"Client"},{"id":"s","label":"Server","tone":"green"}],
+  "messages":[
+   {"from":"c","to":"s","label":"GET /chat, Upgrade: websocket","note":"It starts life as an HTTP request asking to switch protocols."},
+   {"from":"s","to":"c","label":"101 Switching Protocols","dashed":true,"tone":"green","note":"From now on the same TCP connection is a raw, <b>full duplex</b> message channel."},
+   {"from":"c","to":"s","label":"msg: hey!","note":"The client can send at any moment with only a few bytes of framing."},
+   {"from":"s","to":"c","label":"msg: hi there","dashed":true,"tone":"green","note":"So can the server, without being asked."},
+   {"from":"s","to":"c","label":"msg: friend is typing","dashed":true,"tone":"green","note":"Tiny, frequent messages are cheap. Ideal for chat, games and live location."},
+   {"from":"c","to":"s","label":"msg: read receipt","note":"Both directions, one long lived connection. The catch: the server is now <b>stateful</b>, it must remember who is connected to it."}
+  ]}}
+]}
+</script></div>
+<div class="viz" data-viz="calc"><script type="application/json">
+{"title":"What does short polling cost you?","inputs":[
+  {"id":"users","label":"Connected users","min":1000,"max":50000000,"log":true,"value":1000000,"format":"num"},
+  {"id":"interval","label":"Poll interval (seconds)","min":1,"max":60,"value":5},
+  {"id":"upd","label":"Real updates per user per minute","min":0.1,"max":30,"step":0.1,"value":1}
+ ],
+ "outputs":[
+  {"label":"Polling requests per second","expr":"users/interval","format":"num","tone":"red","bar":"min(1,users/interval/10000000)"},
+  {"label":"Polls that return nothing","expr":"max(0,1-min(1,upd*interval/60))","format":"pct","tone":"amber","note":"'all that HTTP and TLS work for an empty answer'"},
+  {"label":"Average extra delay with polling","expr":"interval/2","format":"time","tone":"amber"},
+  {"label":"WebSocket or SSE messages per second","expr":"users*upd/60","format":"num","tone":"green","note":"'only real updates travel, over '+(users>=1000000?round(users/1000000)+' M':round(users/1000)+' K')+' open connections'"}
+ ],
+ "presets":[{"label":"Chat app","values":{"users":1000000,"interval":5,"upd":2}},{"label":"Live cricket","values":{"users":10000000,"interval":10,"upd":3}},{"label":"Admin dashboard","values":{"users":2000,"interval":60,"upd":0.5}}],
+ "caption":"Polling load grows with users divided by interval, whether or not anything happened. Push based approaches scale with the number of <b>real</b> events, but you pay in open connections instead."}
+</script></div>
+</section>
+<section class="topic" id="proxies-gateway">
+  <h2>Proxies and API gateways</h2>
+<div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Forward proxy","text":"A forward proxy works for the clients. The websites only ever see the proxy.","viz":"flow","opts":{"title":"Forward proxy: hides the clients","width":640,"height":280,
+  "zones":[{"x":15,"y":20,"w":320,"h":240,"label":"Office network","tone":"brand"}],
+  "nodes":[
+   {"id":"c1","x":90,"y":70,"label":"Laptop 1","sub":"10.0.0.11","w":110},
+   {"id":"c2","x":90,"y":150,"label":"Laptop 2","sub":"10.0.0.12","w":110},
+   {"id":"c3","x":90,"y":230,"label":"Laptop 3","sub":"10.0.0.13","w":110},
+   {"id":"px","x":260,"y":150,"label":"Forward proxy","sub":"Squid","tone":"amber","w":120},
+   {"id":"s1","x":540,"y":80,"label":"news.com","tone":"green","w":120},
+   {"id":"s2","x":540,"y":220,"label":"blocked.com","tone":"red","w":120}
+  ],
+  "edges":[{"from":"c1","to":"px"},{"from":"c2","to":"px"},{"from":"c3","to":"px"},{"from":"px","to":"s1","label":"public IP 203.0.113.5"},{"from":"px","to":"s2","dashed":true}],
+  "steps":[
+   {"caption":"Laptop 1 asks for news.com. Its browser is <b>configured</b> to send everything to the proxy.","seq":true,"packets":[{"from":"c1","to":"px","label":"news.com"},{"from":"px","to":"s1","label":"GET"}]},
+   {"caption":"news.com sees only the proxy's public IP. It has no idea which laptop asked. That is the <b>anonymity</b> a forward proxy gives clients.","set":{"s1":{"badge":"sees 203.0.113.5"}},"seq":true,"packets":[{"from":"s1","to":"px","label":"page"},{"from":"px","to":"c1","label":"page"}]},
+   {"caption":"Laptop 2 tries a site the company blocks. The proxy refuses without the request ever leaving the office: <b>filtering</b>.","seq":true,"packets":[{"from":"c2","to":"px","label":"blocked?"},{"from":"px","to":"c2","label":"403","tone":"red"}]},
+   {"caption":"Laptop 3 asks for the same news page. The proxy serves its <b>cached</b> copy, saving the office's internet bandwidth.","set":{"px":{"badge":"cache hit"}},"seq":true,"packets":[{"from":"c3","to":"px","label":"news.com"},{"from":"px","to":"c3","label":"cached","tone":"green"}]}
+  ]}},
+ {"label":"Reverse proxy","viz":"flow","opts":{"title":"Reverse proxy: hides the servers","width":640,"height":280,
+  "zones":[{"x":300,"y":20,"w":325,"h":240,"label":"Private data centre","tone":"green"}],
+  "nodes":[
+   {"id":"c","shape":"user","x":70,"y":140,"label":"Any client"},
+   {"id":"rp","x":230,"y":150,"label":"nginx","sub":"shop.com, port 443","tone":"amber","w":130},
+   {"id":"a1","x":500,"y":70,"label":"App 1","sub":"10.1.0.4","tone":"green"},
+   {"id":"a2","x":500,"y":150,"label":"App 2","sub":"10.1.0.5","tone":"green"},
+   {"id":"a3","x":500,"y":230,"label":"App 3","sub":"10.1.0.6","tone":"green"}
+  ],
+  "edges":[{"from":"c","to":"rp"},{"from":"rp","to":"a1"},{"from":"rp","to":"a2"},{"from":"rp","to":"a3"}],
+  "steps":[
+   {"caption":"The client simply visits shop.com. It has <b>no idea</b> a proxy exists, and never learns the private app IPs.","packets":[{"from":"c","to":"rp","label":"HTTPS"}]},
+   {"caption":"nginx <b>terminates TLS</b>, then load balances the plain request to a healthy app server on the private network.","set":{"rp":{"badge":"TLS ends here"}},"seq":true,"packets":[{"from":"rp","to":"a2","label":"HTTP"},{"from":"a2","to":"rp","label":"page"},{"from":"rp","to":"c","label":"HTTPS"}]},
+   {"caption":"Static files and hot pages can be served straight from the proxy's <b>cache</b>, compressed, without touching any app server.","set":{"rp":{"badge":"cache hit"}},"seq":true,"packets":[{"from":"c","to":"rp","label":"logo.png"},{"from":"rp","to":"c","label":"cached","tone":"green"}]},
+   {"caption":"App 3 is taken out for a deploy. Clients never notice; the proxy just stops sending it traffic.","set":{"a3":{"down":true},"rp":{"badge":""}},"packets":[{"from":"rp","to":"a1","label":"req"},{"from":"rp","to":"a2","label":"req","delay":300}]}
+  ]}}
+]}
+</script></div>
+<div class="viz" data-viz="flow"><script type="application/json">
+{"title":"An API gateway at work","hint":"Pick a scenario","width":640,"height":300,
+ "nodes":[
+  {"id":"c","shape":"user","x":55,"y":140,"label":"Mobile app"},
+  {"id":"gw","x":230,"y":150,"label":"API Gateway","sub":"auth · limits · routing","tone":"brand","w":150},
+  {"id":"us","x":470,"y":60,"label":"Users svc","tone":"green"},
+  {"id":"os","x":470,"y":150,"label":"Orders svc","tone":"green"},
+  {"id":"rs","x":470,"y":240,"label":"Recs svc","tone":"green"}
+ ],
+ "edges":[{"from":"c","to":"gw"},{"from":"gw","to":"us","label":"/users/*"},{"from":"gw","to":"os","label":"/orders/*"},{"from":"gw","to":"rs","label":"/recs/*"}],
+ "scenarios":[
+  {"label":"Valid request","steps":[
+    {"caption":"The request arrives with a JWT. The gateway verifies it <b>once at the edge</b> and attaches a request id for tracing.","packets":[{"from":"c","to":"gw","label":"GET /orders"}],"then":{"gw":{"badge":"token ok, id r81"}}},
+    {"caption":"Path based routing: <code>/orders/*</code> goes to the orders service, which can trust the user id the gateway passes along.","seq":true,"packets":[{"from":"gw","to":"os","label":"GET"},{"from":"os","to":"gw","label":"200"},{"from":"gw","to":"c","label":"200"}]}
+  ]},
+  {"label":"Bad token","steps":[
+    {"caption":"An expired token arrives.","packets":[{"from":"c","to":"gw","label":"old JWT"}]},
+    {"caption":"The gateway rejects it with <b>401</b>. No backend service wastes a single CPU cycle, and none of them had to implement auth themselves.","set":{"gw":{"badge":"expired","badgeTone":"red"}},"packets":[{"from":"gw","to":"c","label":"401","tone":"red"}]}
+  ]},
+  {"label":"Rate limit","steps":[
+    {"caption":"One API key floods the system with requests.","packets":[{"from":"c","to":"gw","count":7,"gap":130}],"then":{"gw":{"badge":"100 per min used","badgeTone":"red"}}},
+    {"caption":"The gateway returns <b>429</b> with Retry After. The services behind it stay calm.","packets":[{"from":"gw","to":"c","label":"429","tone":"red","count":3,"gap":200}]}
+  ]},
+  {"label":"Aggregate for mobile","steps":[
+    {"caption":"The home screen needs profile, recent orders and recommendations. Over a slow mobile network, three round trips would hurt, so the app makes <b>one call</b>.","packets":[{"from":"c","to":"gw","label":"GET /home"}]},
+    {"caption":"The gateway (acting as a backend for frontend) fans out on the fast internal network ...","packets":[{"from":"gw","to":"us"},{"from":"gw","to":"os"},{"from":"gw","to":"rs"},{"from":"us","to":"gw","delay":1000},{"from":"os","to":"gw","delay":1000},{"from":"rs","to":"gw","delay":1000}]},
+    {"caption":"... and returns one combined response trimmed for the phone. Keep this logic thin: business rules belong in the services.","packets":[{"from":"gw","to":"c","label":"home JSON","tone":"green"}]}
+  ]}
+ ]}
+</script></div>
+</section>
+<section class="topic" id="recap">
+  <h2>Recap and practice questions</h2>
+<div class="viz" data-viz="pickquiz"><script type="application/json">
+{"title":"Quick fire: pick the right tool","hint":"Click an answer",
+ "questions":[
+  {"q":"Four engineers, unvalidated product, need to ship fast. Which architecture?","options":["Microservices","Modular monolith","SOA with an ESB"],"answer":1,"why":"A modular monolith gives the fastest iteration and simplest operations, with clean boundaries so you can strangler fig pieces out later."},
+  {"q":"Live cricket scores to 10 million viewers. Data only flows server to client.","options":["Short polling every second","WebSockets","Server sent events"],"answer":2,"why":"SSE is plain HTTP, one way, with automatic reconnect, and cheaper to run than WebSockets. CDN cached polling every few seconds is also a fair answer."},
+  {"q":"A group chat where users type and receive messages constantly.","options":["WebSockets","Long polling","SSE"],"answer":0,"why":"Both sides send frequently, so a full duplex WebSocket is ideal. Remember the servers become stateful and need a connection registry."},
+  {"q":"Your payment API times out and the client wants to retry. How do you avoid double charging?","options":["Switch POST to PATCH","Idempotency key stored with the result","Retry faster"],"answer":1,"why":"The client sends a unique key; the server stores key to result atomically and replays the stored result on retries. PATCH is not guaranteed idempotent either."},
+  {"q":"A video calling app is choosing a transport for media.","options":["TCP","UDP","HTTP/1.1"],"answer":1,"why":"Freshness beats completeness. A lost UDP packet is a tiny glitch, while TCP would stall everything behind it waiting for a retransmit."},
+  {"q":"Two internal services exchange thousands of small calls per second and want a strict contract.","options":["SOAP","gRPC","GraphQL"],"answer":1,"why":"gRPC uses compact Protobuf over HTTP/2 with generated clients, which is fast and prevents contract drift. Keep REST for public APIs."},
+  {"q":"Users lose their shopping carts whenever an app server restarts. The fix?","options":["Sticky sessions","Bigger servers","Move session state to Redis or tokens"],"answer":2,"why":"Make the app tier stateless. Sticky sessions are exactly what causes the loss when the pinned server dies."},
+  {"q":"Which one hides your backend servers' IPs and terminates TLS for them?","options":["Forward proxy","Reverse proxy","DNS resolver"],"answer":1,"why":"A reverse proxy works on behalf of servers. A forward proxy works on behalf of clients and hides them instead."},
+  {"q":"An L4 load balancer must route /search and /cart to different services. Can it?","options":["Yes, by reading the URL","No, it only sees IPs and ports"],"answer":1,"why":"Path based routing needs an L7 load balancer that terminates TLS and reads HTTP. L4 only sees transport level information."}
+ ]}
+</script></div>
+</section></main>
+</div>
+<script>
+(function () {
+  var V = window.SDViz;
+  if (!V) return;
+
+  function onVisible(root, fn) {
+    if ("IntersectionObserver" in window) {
+      var done = false;
+      var io = new IntersectionObserver(function (es) {
+        es.forEach(function (e) { if (e.isIntersecting && !done) { done = true; io.disconnect(); fn(); } });
+      }, { threshold: 0.3 });
+      io.observe(root);
+      return io;
+    }
+    fn();
+    return null;
+  }
+
+  /* ---------- 1. Encapsulation through the layers ---------- */
+  V.register("osilayers", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var scen = api.h("div", "vz-scen", root);
+    var stage = api.h("div", "vz-stage", root);
+    var svg = api.s("svg", { viewBox: "0 0 640 330", role: "img", "aria-label": "Encapsulation through network layers" }, stage);
+    var cap = api.h("div", "vz-caption", root);
+    var bar = api.h("div", "vz-controls", root);
+    var bPrev = api.h("button", "vz-btn", bar, "‹ Back");
+    var bPlay = api.h("button", "vz-btn vz-primary", bar, "▶ Play");
+    var bNext = api.h("button", "vz-btn", bar, "Step ›");
+    var dotsEl = api.h("div", "vz-dots", bar);
+    var L = [["L7 Application", "HTTP"], ["L4 Transport", "TCP, ports"], ["L3 Network", "IP addresses"], ["L2 Data link", "Ethernet, MAC"], ["L1 Physical", "signals on a wire"]];
+    function rowY(i) { return 52 + i * 56; }
+    api.text(svg, 95, 16, "Sender · your laptop", { "class": "vz-label", style: "fill:var(--ink)" });
+    api.text(svg, 545, 16, "Receiver · the server", { "class": "vz-label", style: "fill:var(--ink)" });
+    api.s("line", { x1: 172, x2: 468, y1: rowY(4), y2: rowY(4), "class": "vz-edge vz-dashed" }, svg);
+    api.text(svg, 320, rowY(4) + 34, "cable, fibre or radio between the two machines", { "class": "vz-sub", style: "fill:var(--muted)" });
+    var rows = { s: [], r: [] };
+    ["s", "r"].forEach(function (side) {
+      var cx = side === "s" ? 95 : 545;
+      L.forEach(function (l, i) {
+        var g = api.s("g", { "class": "vz-node", transform: "translate(" + cx + "," + rowY(i) + ")" }, svg);
+        api.applyTone(g, "muted");
+        api.s("rect", { x: -75, y: -21, width: 150, height: 42, rx: 9, "class": "vz-body" }, g);
+        api.text(g, 0, -7, l[0], { "class": "vz-label" });
+        api.text(g, 0, 10, l[1], { "class": "vz-sub" });
+        rows[side].push(g);
+      });
+    });
+    var pg = api.s("g", null, svg);
+    var SEG = {
+      eth: { w: 44, t: "ETH", tone: "amber" }, ip: { w: 50, t: "IP", tone: "blue" },
+      tcp: { w: 52, t: "TCP", tone: "green" }, data: { w: 88, t: "GET /cart", tone: "brand" }, fcs: { w: 36, t: "FCS", tone: "amber" }
+    };
+    var ALL = ["eth", "ip", "tcp", "data", "fcs"];
+    var steps = [
+      { side: "s", row: 0, segs: ["data"], pdu: "data", cap: "Your browser writes an HTTP request, <b>GET /cart</b>. Up here it is just application data, and the app has no idea how it will travel." },
+      { side: "s", row: 1, segs: ["tcp", "data"], pdu: "segment", cap: "<b>Transport</b> wraps it in a TCP header: source port 51000, destination port <b>443</b>, plus sequence numbers for ordering. Now it is called a <b>segment</b>." },
+      { side: "s", row: 2, segs: ["ip", "tcp", "data"], pdu: "packet", cap: "<b>Network</b> adds an IP header: from 10.0.0.5 to 157.240.22.35. Routers read only this part to choose the next hop. Now it is a <b>packet</b>." },
+      { side: "s", row: 3, segs: ALL, pdu: "frame", cap: "<b>Data link</b> adds an Ethernet header with the MAC address of the next hop on this local network, and a checksum trailer (FCS). Now it is a <b>frame</b>." },
+      { side: "s", row: 4, segs: ALL, pdu: "bits", cap: "<b>Physical</b> turns the frame into voltage, light or radio. Every router along the way unwraps up to L3, picks a route, and wraps a fresh frame for the next link." },
+      { side: "r", row: 3, segs: ALL, pdu: "frame", cap: "At the server, the network card checks the MAC address and the checksum, then strips the Ethernet wrapper." },
+      { side: "r", row: 2, segs: ["ip", "tcp", "data"], pdu: "packet", cap: "IP confirms the packet is addressed to this machine and removes its header." },
+      { side: "r", row: 1, segs: ["tcp", "data"], pdu: "segment", cap: "TCP puts segments back in order, acknowledges them, and uses <b>port 443</b> to hand the bytes to the right process." },
+      { side: "r", row: 0, segs: ["data"], pdu: "data", cap: "The web server finally reads <b>GET /cart</b>. Each layer only ever talked to its matching layer on the other machine. That is encapsulation." }
+    ];
+    var views = [
+      { label: "Walk through the layers" },
+      { label: "What an L4 load balancer sees", segs: ALL, see: ["ip", "tcp"], rows: [1, 2], cap: "An <b>L4 load balancer</b> reads only IP addresses and TCP ports. The HTTP inside is a sealed box to it (often still encrypted), so it cannot route by URL, but it is extremely fast and works for any protocol." },
+      { label: "What an L7 load balancer sees", segs: ALL, see: ["ip", "tcp", "data"], rows: [0, 1, 2], cap: "An <b>L7 load balancer</b> terminates TLS and reads the HTTP request itself: path, headers, cookies. So it can send <code>/cart</code> to the cart service and <code>/search</code> to search, at the cost of more CPU per request." }
+    ];
+    var cur = -1, mode = 0, py = rowY(0), anim = null, timer = null, playing = false;
+    var dotEls = steps.map(function (st, i) {
+      var d = api.h("button", "vz-dot", dotsEl);
+      d.setAttribute("aria-label", "Step " + (i + 1));
+      d.onclick = function () { stop(); setMode(0); go(i); };
+      return d;
+    });
+    function drawPacket(segs, see, pdu) {
+      while (pg.firstChild) pg.removeChild(pg.firstChild);
+      var total = 0;
+      segs.forEach(function (k) { total += SEG[k].w; });
+      var x = 320 - total / 2;
+      segs.forEach(function (k) {
+        var sg = SEG[k];
+        var g = api.s("g", { "class": "vz-node" }, pg);
+        api.applyTone(g, sg.tone);
+        if (see && see.indexOf(k) < 0) g.classList.add("vz-dim");
+        if (see && see.indexOf(k) >= 0) g.classList.add("vz-hl");
+        api.s("rect", { x: x, y: -13, width: sg.w, height: 26, rx: 4, "class": "vz-body" }, g);
+        api.text(g, x + sg.w / 2, 1, sg.t, { "class": "vz-sub", style: "font-weight:700;opacity:1" });
+        x += sg.w;
+      });
+      api.text(pg, 320, -24, pdu, { "class": "vz-sub", style: "fill:var(--muted);font-weight:700;letter-spacing:.06em" });
+    }
+    function moveTo(y) {
+      if (anim) anim.cancel();
+      var from = py;
+      anim = api.animate(450, function (t) { py = from + (y - from) * t; pg.setAttribute("transform", "translate(0," + py + ")"); });
+    }
+    function lightRows(side, list, tone) {
+      ["s", "r"].forEach(function (sd) {
+        rows[sd].forEach(function (g, i) {
+          var on = (side === "both" || side === sd) && list.indexOf(i) >= 0;
+          api.applyTone(g, on ? tone : "muted");
+          g.classList.toggle("vz-hl", on);
+        });
+      });
+    }
+    function go(i) {
+      cur = i;
+      var st = steps[i];
+      drawPacket(st.segs, null, st.pdu);
+      moveTo(rowY(st.row));
+      lightRows(st.side, [st.row], st.side === "s" ? "brand" : "green");
+      cap.innerHTML = '<span class="vz-stepno">' + (i + 1) + "/" + steps.length + "</span>" + st.cap;
+      dotEls.forEach(function (d, j) { d.classList.toggle("on", j === i); d.classList.toggle("past", j < i); });
+    }
+    function setMode(m) {
+      mode = m;
+      Array.prototype.forEach.call(scen.children, function (c, j) { c.classList.toggle("on", j === m); });
+      if (m > 0) {
+        stop();
+        var v = views[m];
+        drawPacket(v.segs, v.see, "the frame as it arrives at the load balancer");
+        moveTo(rowY(2) + 28);
+        lightRows("both", v.rows, "blue");
+        cap.innerHTML = v.cap;
+        dotEls.forEach(function (d) { d.classList.remove("on", "past"); });
+      }
+    }
+    views.forEach(function (v, j) {
+      var b = api.h("button", "vz-chip" + (j === 0 ? " on" : ""), scen, v.label);
+      b.onclick = function () { setMode(j); if (j === 0) go(0); };
+    });
+    function stop() { playing = false; clearTimeout(timer); bPlay.innerHTML = "▶ Play"; }
+    function tick() { if (!playing) return; go((cur + 1) % steps.length); timer = setTimeout(tick, 2600); }
+    function play() { if (mode !== 0) setMode(0); playing = true; bPlay.innerHTML = "❚❚ Pause"; tick(); }
+    bPlay.onclick = function () { if (playing) stop(); else play(); };
+    bNext.onclick = function () { stop(); if (mode !== 0) setMode(0); go((cur + 1) % steps.length); };
+    bPrev.onclick = function () { stop(); if (mode !== 0) setMode(0); go(cur <= 0 ? steps.length - 1 : cur - 1); };
+    go(0);
+    var io = onVisible(root, function () { if (!api.reduceMotion && cur === 0 && mode === 0) { playing = true; bPlay.innerHTML = "❚❚ Pause"; timer = setTimeout(tick, 2600); } });
+    return { destroy: function () { stop(); if (anim) anim.cancel(); if (io) io.disconnect(); } };
+  });
+
+  /* ---------- 2. TCP vs UDP under packet loss ---------- */
+  V.register("tcpudp", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var ctl = api.h("div", "vz-controls", root);
+    api.h("span", "vz-in-l", ctl, "Packet loss");
+    var rng = api.h("input", "", ctl);
+    rng.type = "range"; rng.min = 0; rng.max = 50; rng.step = 5; rng.value = 20;
+    rng.style.accentColor = "var(--brand)";
+    rng.setAttribute("aria-label", "Packet loss percent");
+    var rv = api.h("span", "vz-in-v", ctl, "20%");
+    var bGo = api.h("button", "vz-btn vz-primary", ctl, "▶ Send 8 packets");
+    var stage = api.h("div", "vz-stage", root);
+    var svg = api.s("svg", { viewBox: "0 0 640 330", role: "img", "aria-label": "TCP and UDP sending the same packets over a lossy network" }, stage);
+    var cap = api.h("div", "vz-caption", root);
+    var N = 8, T = 1000, GAP = 280, ONEWAY = 50;
+    var lanes = [{ id: "tcp", y0: 8, name: "TCP · handshake, ACKs, retransmits, in order", tone: "green" }, { id: "udp", y0: 172, name: "UDP · fire and forget", tone: "blue" }];
+    var L = {};
+    lanes.forEach(function (ln) {
+      var y = ln.y0;
+      api.text(svg, 320, y + 10, ln.name, { "class": "vz-label", style: "fill:var(--ink)" });
+      [[20, "Sender"], [536, "Receiver"]].forEach(function (b) {
+        var g = api.s("g", { "class": "vz-node" }, svg);
+        api.applyTone(g, ln.tone);
+        api.s("rect", { x: b[0], y: y + 24, width: 84, height: 44, rx: 9, "class": "vz-body" }, g);
+        api.text(g, b[0] + 42, y + 46, b[1], { "class": "vz-label" });
+      });
+      api.s("line", { x1: 110, x2: 530, y1: y + 46, y2: y + 46, "class": "vz-edge vz-dashed" }, svg);
+      api.text(svg, 140, y + 104, "app gets", { "class": "vz-sub", style: "fill:var(--muted);font-weight:700", "text-anchor": "end" });
+      var slots = [];
+      for (var i = 0; i < N; i++) {
+        var g = api.s("g", { "class": "vz-node" }, svg);
+        api.applyTone(g, "muted");
+        api.s("rect", { x: 152 + i * 44, y: y + 92, width: 36, height: 24, rx: 5, "class": "vz-body" }, g);
+        var t = api.text(g, 170 + i * 44, y + 104, String(i + 1), { "class": "vz-sub", style: "font-weight:700;opacity:1" });
+        slots.push({ g: g, t: t, st: "" });
+      }
+      L[ln.id] = { y: y + 46, slots: slots, fl: api.s("g", null, svg) };
+    });
+    var raf = null, flights = [], plan = null, t0 = 0, first = true;
+    rng.oninput = function () { rv.innerHTML = rng.value + "%"; };
+    function mkFlight(lane, start, lost, label, tone, back) {
+      var g = api.s("g", { "class": "vz-packet" }, L[lane].fl);
+      api.applyTone(g, tone);
+      api.s("circle", { r: 11 }, g);
+      api.text(g, 0, 1, label, { "class": "vz-plabel" });
+      g.style.display = "none";
+      var x = api.s("text", { x: 320, y: L[lane].y - 16, "text-anchor": "middle", style: "fill:var(--red);font-weight:800;font-size:16px;display:none" }, L[lane].fl);
+      x.textContent = "✕";
+      flights.push({ lane: lane, start: start, lost: lost, g: g, x: x, back: !!back });
+    }
+    function build() {
+      flights = [];
+      lanes.forEach(function (ln) { var f = L[ln.id].fl; while (f.firstChild) f.removeChild(f.firstChild); L[ln.id].slots.forEach(function (s) { s.st = ""; }); });
+      var p = +rng.value / 100, lostFirst = [], i;
+      for (i = 0; i < N; i++) lostFirst.push(first ? (p > 0 && (i === 2 || (p >= 0.2 && i === 5))) : Math.random() < p);
+      first = false;
+      var udpArr = [], tcpArr = [], tcpDel = [], retx = 0, lost = 0;
+      for (i = 0; i < N; i++) {
+        var s0 = i * GAP;
+        mkFlight("udp", s0, lostFirst[i], String(i + 1), "blue");
+        udpArr.push(lostFirst[i] ? null : s0 + T);
+        if (lostFirst[i]) lost++;
+      }
+      mkFlight("tcp", 0, false, "SYN", "muted");
+      mkFlight("tcp", T, false, "S/A", "muted", true);
+      var base = 2 * T;
+      for (i = 0; i < N; i++) {
+        var s = base + i * GAP, isLost = lostFirst[i], tries = 0;
+        mkFlight("tcp", s, isLost, String(i + 1), "green");
+        while (isLost && tries < 3) {
+          tries++; retx++;
+          s = s + 2 * T;
+          isLost = tries < 3 && Math.random() < p;
+          mkFlight("tcp", s, isLost, String(i + 1), "amber");
+        }
+        tcpArr.push(s + T);
+        tcpDel.push(Math.max(s + T, i ? tcpDel[i - 1] : 0));
+      }
+      var udpEnd = 0; udpArr.forEach(function (a) { if (a && a > udpEnd) udpEnd = a; });
+      if (!udpEnd) udpEnd = (N - 1) * GAP + T;
+      plan = { udpArr: udpArr, tcpArr: tcpArr, tcpDel: tcpDel, retx: retx, lost: lost, end: Math.max(tcpDel[N - 1], udpEnd) + 400, tcpEnd: tcpDel[N - 1], udpEnd: udpEnd };
+    }
+    function setSlot(s, st) {
+      if (s.st === st) return;
+      s.st = st;
+      api.applyTone(s.g, st === "ok" ? "green" : st === "wait" ? "amber" : st === "gone" ? "red" : "muted");
+      s.g.classList.toggle("vz-hl", st === "wait");
+    }
+    function frameAt(now) {
+      flights.forEach(function (f) {
+        var p = (now - f.start) / T;
+        if (p < 0 || p >= 1 || (f.lost && p >= 0.5)) {
+          f.g.style.display = "none";
+          f.x.style.display = f.lost && p >= 0.5 && p < 1.2 ? "" : "none";
+          return;
+        }
+        f.g.style.display = "";
+        var x = f.back ? 530 - 420 * p : 110 + 420 * p;
+        f.g.setAttribute("transform", "translate(" + x.toFixed(1) + "," + L[f.lane].y + ")");
+      });
+      for (var i = 0; i < N; i++) {
+        var u = plan.udpArr[i];
+        setSlot(L.udp.slots[i], u !== null && now >= u ? "ok" : (u === null && now >= plan.udpEnd ? "gone" : ""));
+        setSlot(L.tcp.slots[i], now >= plan.tcpDel[i] ? "ok" : now >= plan.tcpArr[i] ? "wait" : "");
+      }
+      if (now < plan.tcpEnd && now > 2 * T) cap.innerHTML = "Amber slots on the TCP side arrived but are <b>held back</b>: TCP will not hand packet 4 to the app until a missing packet 3 is retransmitted. That stall is <b>head of line blocking</b>.";
+    }
+    function ms(v) { return Math.round(v / T * ONEWAY) + " ms"; }
+    function summary() {
+      var got = N - plan.lost;
+      cap.innerHTML = "Assuming 50 ms one way latency. <b>TCP</b>: all 8 packets reached the app, in order, after " + ms(plan.tcpEnd) + " (one round trip of handshake first, then " + plan.retx + " retransmit" + (plan.retx === 1 ? "" : "s") + "). <b>UDP</b>: " + got + " of 8 arrived by " + ms(plan.udpEnd) + " and " + plan.lost + " vanished for good. For a video call, UDP's gaps are a tiny glitch; TCP's waiting is a freeze.";
+    }
+    function run() {
+      if (raf) cancelAnimationFrame(raf);
+      build();
+      cap.innerHTML = "TCP first spends a round trip on the handshake (SYN, SYN ACK). UDP starts sending immediately.";
+      if (api.reduceMotion) { frameAt(plan.end); summary(); return; }
+      t0 = performance.now();
+      function f(ts) {
+        var now = (ts - t0);
+        frameAt(now);
+        if (now < plan.end) raf = requestAnimationFrame(f); else { raf = null; summary(); }
+      }
+      raf = requestAnimationFrame(f);
+    }
+    bGo.onclick = run;
+    build(); frameAt(0);
+    cap.innerHTML = "Both protocols send the same 8 packets over the same lossy network. Press send, then drag the loss slider and try again.";
+    var io = onVisible(root, run);
+    return { destroy: function () { if (raf) cancelAnimationFrame(raf); if (io) io.disconnect(); } };
+  });
+
+  /* ---------- 3. HTTP/1.1 vs HTTP/2 vs HTTP/3 page load ---------- */
+  V.register("httpversions", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var box = api.h("div", "vz-calc", root);
+    var ins = api.h("div", "vz-inputs", box);
+    function slider(label, min, max, step, val, fmt) {
+      var row = api.h("div", "vz-in", ins);
+      api.h("span", "vz-in-l", row, label);
+      var r = api.h("input", "", row);
+      r.type = "range"; r.min = min; r.max = max; r.step = step; r.value = val;
+      r.setAttribute("aria-label", label);
+      var v = api.h("span", "vz-in-v", row, fmt(val));
+      r.oninput = function () { v.innerHTML = fmt(+r.value); draw(true); };
+      return r;
+    }
+    var rN = slider("Files the page needs", 3, 12, 1, 8, function (v) { return v + " files"; });
+    var rR = slider("Round trip time", 20, 300, 10, 100, function (v) { return v + " ms"; });
+    var scen = api.h("div", "vz-scen", root);
+    scen.style.padding = "0 12px 6px";
+    var drop = false;
+    var cA = api.h("button", "vz-chip on", scen, "Clean network");
+    var cB = api.h("button", "vz-chip", scen, "Lose one packet");
+    cA.onclick = function () { drop = false; cA.classList.add("on"); cB.classList.remove("on"); draw(false); };
+    cB.onclick = function () { drop = true; cB.classList.add("on"); cA.classList.remove("on"); draw(false); };
+    var stage = api.h("div", "vz-stage", root);
+    var svg = api.s("svg", { viewBox: "0 0 640 300", role: "img", "aria-label": "Page load timeline per HTTP version" }, stage);
+    var cap = api.h("div", "vz-caption", root);
+    var D = 0.3, anim = null;
+    function model(n) {
+      var out = [], i, extra = [0, 0, 0, 0, 0, 0];
+      var h1 = [];
+      for (i = 0; i < n; i++) {
+        var c = i % 6, k = Math.floor(i / 6), segs = [];
+        if (k === 0) segs.push([0, 2, "setup"]);
+        var s = 2 + k * (1 + D) + extra[c];
+        segs.push([s, s + 1 + D, "req"]);
+        if (drop && i === 1) { segs.push([s + 1 + D, s + 2 + D, "stall"]); extra[c] += 1; }
+        h1.push(segs);
+      }
+      out.push({ name: "HTTP/1.1", sub: "up to 6 TCP connections", tone: "amber", rows: h1 });
+      var h2 = [];
+      for (i = 0; i < n; i++) {
+        var s2 = 2 + i * 0.04, sg = [];
+        if (i === 0) sg.push([0, 2, "setup"]);
+        sg.push([s2, s2 + 1 + D, "req"]);
+        if (drop) sg.push([s2 + 1 + D, s2 + 2 + D, "stall"]);
+        h2.push(sg);
+      }
+      out.push({ name: "HTTP/2", sub: "1 TCP connection, multiplexed", tone: "brand", rows: h2 });
+      var h3 = [];
+      for (i = 0; i < n; i++) {
+        var s3 = 1 + i * 0.04, sq = [];
+        if (i === 0) sq.push([0, 1, "setup"]);
+        sq.push([s3, s3 + 1 + D, "req"]);
+        if (drop && i === 1) sq.push([s3 + 1 + D, s3 + 2 + D, "stall"]);
+        h3.push(sq);
+      }
+      out.push({ name: "HTTP/3", sub: "QUIC over UDP", tone: "green", rows: h3 });
+      out.forEach(function (v) { v.end = 0; v.rows.forEach(function (r) { r.forEach(function (sg) { if (sg[1] > v.end) v.end = sg[1]; }); }); });
+      return out;
+    }
+    function draw(instant) {
+      if (anim) anim.cancel();
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+      var n = +rN.value, rtt = +rR.value, M = model(n);
+      var maxT = 0; M.forEach(function (v) { if (v.end > maxT) maxT = v.end; });
+      maxT = Math.ceil(maxT + 0.2);
+      var x0 = 150, x1 = 600, sc = (x1 - x0) / maxT, rowH = 9, y = 8, bars = [];
+      M.forEach(function (v) {
+        var g = api.s("g", { "class": "vz-node" }, svg);
+        api.applyTone(g, v.tone);
+        api.text(g, 10, y + 12, v.name, { "class": "vz-label", "text-anchor": "start" });
+        api.text(g, 10, y + 28, v.sub, { "class": "vz-sub", "text-anchor": "start" });
+        api.text(g, 630, y + 8, "page ready ≈ " + Math.round(v.end * rtt) + " ms", { "class": "vz-label", "text-anchor": "end" });
+        var yy = y + 18;
+        v.rows.forEach(function (r) {
+          r.forEach(function (sg) {
+            var tn = sg[2] === "setup" ? "muted" : sg[2] === "stall" ? "red" : v.tone;
+            var rg = api.s("g", { "class": "vz-node" }, svg);
+            api.applyTone(rg, tn);
+            var rect = api.s("rect", { x: x0 + sg[0] * sc, y: yy, width: 0, height: rowH - 2, rx: 2, "class": "vz-body", style: "stroke-width:1" }, rg);
+            bars.push({ el: rect, a: sg[0], b: sg[1] });
+          });
+          yy += rowH;
+        });
+        y = yy + 16;
+      });
+      api.s("line", { x1: x0, x2: x1, y1: y - 6, y2: y - 6, "class": "vz-edge" }, svg);
+      for (var k = 0; k <= maxT; k++) {
+        api.s("line", { x1: x0 + k * sc, x2: x0 + k * sc, y1: 10, y2: y - 6, style: "stroke:var(--line);stroke-width:1" }, svg).parentNode.insertBefore(svg.lastChild, svg.firstChild);
+        api.text(svg, x0 + k * sc, y + 6, (k * rtt) + " ms", { "class": "vz-sub", style: "fill:var(--muted)" });
+      }
+      svg.setAttribute("viewBox", "0 0 640 " + (y + 16));
+      function paint(tt) { var now = tt * maxT; bars.forEach(function (b) { var e = Math.min(b.b, Math.max(b.a, now)); b.el.setAttribute("width", Math.max(0, (e - b.a) * sc).toFixed(1)); }); }
+      if (instant || api.reduceMotion) paint(1); else anim = api.animate(1600, paint);
+      var t1 = Math.round(M[0].end * rtt), t2 = Math.round(M[1].end * rtt), t3 = Math.round(M[2].end * rtt);
+      cap.innerHTML = (drop
+        ? "One packet of file 2 is lost. <b>HTTP/1.1</b> stalls only the connection carrying it. <b>HTTP/2</b> stalls <b>every</b> stream, because TCP refuses to deliver anything past the gap (TCP head of line blocking), so it can even lose to HTTP/1.1. <b>HTTP/3</b> stalls only file 2: QUIC streams are independent."
+        : "Grey is connection setup: TCP plus TLS 1.3 costs 2 round trips, QUIC combines them into 1. HTTP/1.1 can only fetch one file at a time per connection, so beyond 6 files it queues. HTTP/2 and HTTP/3 send every request at once on one connection.")
+        + " Here: " + t1 + " ms vs " + t2 + " ms vs " + t3 + " ms.";
+    }
+    draw(true);
+    var io = onVisible(root, function () { draw(false); });
+    return { destroy: function () { if (anim) anim.cancel(); if (io) io.disconnect(); } };
+  });
+
+  /* ---------- 4. Recap quiz ---------- */
+  V.register("pickquiz", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var qs = o.questions || [];
+    var qEl = api.h("div", "vz-caption", root);
+    qEl.style.borderTop = "0";
+    qEl.style.fontWeight = "700";
+    var opts = api.h("div", "vz-scen", root);
+    opts.style.padding = "0 12px 10px";
+    var fb = api.h("div", "vz-caption", root);
+    var bar = api.h("div", "vz-controls", root);
+    var bNext = api.h("button", "vz-btn vz-primary", bar, "Next question ›");
+    var bRe = api.h("button", "vz-btn", bar, "↺ Start over");
+    var score = api.h("span", "vz-hint", bar, "");
+    score.style.marginLeft = "auto";
+    var i = 0, right = 0, answered = 0, locked = false;
+    function show() {
+      var q = qs[i];
+      locked = false;
+      qEl.innerHTML = '<span class="vz-stepno">' + (i + 1) + "/" + qs.length + "</span>" + q.q;
+      opts.innerHTML = "";
+      fb.innerHTML = "Pick the option you would say in the interview.";
+      q.options.forEach(function (op, k) {
+        var b = api.h("button", "vz-chip", opts, op);
+        b.onclick = function () {
+          if (locked) return;
+          locked = true; answered++;
+          var ok = k === q.answer;
+          if (ok) right++;
+          Array.prototype.forEach.call(opts.children, function (c, j) {
+            if (j === q.answer) { c.classList.add("on"); c.style.background = "var(--green)"; c.style.borderColor = "var(--green)"; c.style.color = "#fff"; }
+            else if (j === k) { c.style.borderColor = "var(--red)"; c.style.color = "var(--red)"; }
+          });
+          fb.innerHTML = (ok ? "<b>Yes.</b> " : "<b>Not quite.</b> ") + q.why;
+          score.innerHTML = right + " of " + answered + " right";
+        };
+      });
+    }
+    bNext.onclick = function () { i = (i + 1) % qs.length; show(); };
+    bRe.onclick = function () { i = 0; right = 0; answered = 0; score.innerHTML = ""; show(); };
+    if (qs.length) show();
+    return { destroy: function () {} };
+  });
+})();
+</script>
+<script src="assets/app.js"></script>
+</body>
+</html>

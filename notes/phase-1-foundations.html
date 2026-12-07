@@ -1,0 +1,1278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phase 1 · Foundations: Thinking Like a System Designer</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/viz.js"></script>
+</head>
+<body data-phase="1">
+<div class="layout">
+<nav class="toc"></nav>
+<main>
+
+<div class="hero">
+  <div class="kicker">Phase 1 of 9 · Beginner</div>
+  <h1>Foundations: Thinking Like a System Designer</h1>
+  <p>Before we talk about Kafka, sharding or consensus, you need the mental toolkit every strong candidate carries into the room: how to break a vague problem into requirements, how to reason in numbers, and how to talk about quality attributes like latency and availability with confidence.</p>
+  <div class="meta"><span>~45 min read</span><span>11 topics</span><span>Covers notes pages 2 to 6 and 41</span></div>
+</div>
+
+<section class="topic" id="what-is-system-design">
+  <h2>What system design actually is</h2>
+  <p class="sub">Building software is a lot like building a city, and that analogy will carry you surprisingly far.</p>
+
+  <p>Imagine someone hands you an empty plot of land and says "build a city". You would not start by laying bricks. You would first make a high level plan: where do the schools go, how many houses do we need, where are the hospitals, how do the roads connect everything, is there space for gyms and parks. Only after that plan exists would you zoom into a single house and decide its area, number of rooms, size and materials. And only then would workers actually build.</p>
+  <p>Software works the same way. There is a <strong>high level plan</strong> (which big pieces exist and how they talk), then a <strong>low level, detailed plan</strong> (how each piece is built internally), and then <strong>execution</strong> (writing the code). The whole act of planning before execution is what we call <strong>system design</strong>.</p>
+
+  <figure class="svg">
+    <svg viewBox="0 0 760 210" role="img" aria-label="City planning compared with software planning">
+      <g style="font-size:14px">
+        <text x="20" y="28" style="fill:var(--muted);font-weight:700;font-size:13px">BUILDING A CITY</text>
+        <rect x="20" y="40" width="200" height="54" rx="10" style="fill:var(--brand-soft);stroke:var(--brand);stroke-width:2"/>
+        <text x="120" y="63" text-anchor="middle" style="fill:var(--brand-ink);font-weight:700">City plan</text>
+        <text x="120" y="82" text-anchor="middle" style="fill:var(--brand-ink);font-size:12px">schools, houses, roads</text>
+        <rect x="280" y="40" width="200" height="54" rx="10" style="fill:var(--brand-soft);stroke:var(--brand);stroke-width:2"/>
+        <text x="380" y="63" text-anchor="middle" style="fill:var(--brand-ink);font-weight:700">House blueprint</text>
+        <text x="380" y="82" text-anchor="middle" style="fill:var(--brand-ink);font-size:12px">area, rooms, materials</text>
+        <rect x="540" y="40" width="200" height="54" rx="10" style="fill:var(--brand-soft);stroke:var(--brand);stroke-width:2"/>
+        <text x="640" y="72" text-anchor="middle" style="fill:var(--brand-ink);font-weight:700">Construction</text>
+        <path d="M222 67 H276 M482 67 H536" style="stroke:var(--muted);stroke-width:2;fill:none" marker-end="url(#a1)"/>
+        <text x="20" y="130" style="fill:var(--muted);font-weight:700;font-size:13px">BUILDING SOFTWARE</text>
+        <rect x="20" y="142" width="200" height="54" rx="10" style="fill:var(--green-soft);stroke:var(--green);stroke-width:2"/>
+        <text x="120" y="165" text-anchor="middle" style="fill:var(--green);font-weight:700">High Level Design</text>
+        <text x="120" y="184" text-anchor="middle" style="fill:var(--green);font-size:12px">components, infra, links</text>
+        <rect x="280" y="142" width="200" height="54" rx="10" style="fill:var(--green-soft);stroke:var(--green);stroke-width:2"/>
+        <text x="380" y="165" text-anchor="middle" style="fill:var(--green);font-weight:700">Low Level Design</text>
+        <text x="380" y="184" text-anchor="middle" style="fill:var(--green);font-size:12px">classes, patterns</text>
+        <rect x="540" y="142" width="200" height="54" rx="10" style="fill:var(--green-soft);stroke:var(--green);stroke-width:2"/>
+        <text x="640" y="174" text-anchor="middle" style="fill:var(--green);font-weight:700">Writing code</text>
+        <path d="M222 169 H276 M482 169 H536" style="stroke:var(--muted);stroke-width:2;fill:none" marker-end="url(#a1)"/>
+      </g>
+      <defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker></defs>
+    </svg>
+    <figcaption>The same three layers of planning show up whether you build a city or a product.</figcaption>
+  </figure>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Plan first, then build","hint":"Pick a scenario",
+ "width":640,"height":320,
+ "intro":"Pick a scenario: follow the plan layer by layer, or see what happens when a team jumps straight to code.",
+ "zones":[{"x":20,"y":20,"w":600,"h":120,"label":"Building a city","tone":"brand"},{"x":20,"y":160,"w":600,"h":145,"label":"Building software","tone":"green"}],
+ "nodes":[
+  {"id":"cp","x":120,"y":85,"label":"City plan","sub":"schools, houses, roads","w":160},
+  {"id":"hb","x":320,"y":85,"label":"House blueprint","sub":"area, rooms, materials","w":160},
+  {"id":"cn","x":520,"y":85,"label":"Construction","sub":"workers lay bricks","w":160},
+  {"id":"hld","x":120,"y":210,"label":"High level design","sub":"components, links","w":160,"tone":"green"},
+  {"id":"lld","x":320,"y":210,"label":"Low level design","sub":"classes, patterns","w":160,"tone":"green"},
+  {"id":"code","x":520,"y":210,"label":"Writing code","sub":"execution","w":160,"tone":"green"}
+ ],
+ "edges":[
+  {"from":"cp","to":"hb"},{"from":"hb","to":"cn"},
+  {"from":"hld","to":"lld"},{"from":"lld","to":"code"},
+  {"from":"cp","to":"hld","dashed":true,"arrow":false},
+  {"from":"code","to":"hld","curve":-110,"hidden":true,"tone":"red","label":"rework"}
+ ],
+ "scenarios":[
+  {"label":"Plan, then build","steps":[
+   {"caption":"Start with the <b>city plan</b>: where schools, houses, hospitals and roads go. Nobody lays a brick yet.","set":{"cp":{"hl":true}}},
+   {"caption":"Zoom into one house: its area, rooms and materials. That is the detailed plan.","set":{"cp":{"hl":false}},"packets":[{"from":"cp","to":"hb","label":"plan"}],"then":{"hb":{"hl":true}}},
+   {"caption":"Only now do workers build, following a blueprint that already fits the city.","set":{"hb":{"hl":false}},"packets":[{"from":"hb","to":"cn","label":"blueprint"}],"then":{"cn":{"hl":true,"badge":"done"}}},
+   {"caption":"Software mirrors this exactly. <b>High level design</b> picks the big components, the infrastructure and how they talk.","set":{"cp":{"dim":true},"hb":{"dim":true},"cn":{"dim":true,"hl":false}},"packets":[{"from":"cp","to":"hld","label":"same idea"}],"then":{"hld":{"hl":true}}},
+   {"caption":"<b>Low level design</b> zooms into one component: its classes, interfaces and patterns.","set":{"hld":{"hl":false}},"packets":[{"from":"hld","to":"lld","label":"HLD"}],"then":{"lld":{"hl":true}}},
+   {"caption":"Then we write code. All the planning before this moment is what we call <b>system design</b>.","set":{"lld":{"hl":false}},"packets":[{"from":"lld","to":"code","label":"LLD"}],"then":{"code":{"hl":true,"badge":"ships"}},"hold":2500}
+  ]},
+  {"label":"Skip the plan, jump to code","steps":[
+   {"caption":"The team skips planning and starts coding on day one. It feels fast.","set":{"cp":{"dim":true},"hb":{"dim":true},"cn":{"dim":true},"hld":{"dim":true,"sub":"skipped"},"lld":{"dim":true,"sub":"skipped"},"code":{"hl":true}}},
+   {"caption":"Then traffic grows tenfold. Nobody estimated storage, compute or network, so the single database melts.","set":{"code":{"tone":"red","badge":"10x users","badgeTone":"red"}}},
+   {"caption":"Now the team redesigns under pressure: the rework that an hour of planning would have avoided.","edgeSet":{"code>hld":{"hidden":false}},"packets":[{"from":"code","to":"hld","label":"rewrite","tone":"red","dur":1600}],"then":{"hld":{"dim":false,"hl":true,"sub":"done late"},"code":{"hl":false}}},
+   {"caption":"Same steps as the planned path, just done later and at a much higher cost. Plan first.","seq":true,"packets":[{"from":"hld","to":"lld","label":"redo"},{"from":"lld","to":"code","label":"redo"}],"then":{"lld":{"dim":false,"sub":"done late"},"code":{"tone":"green","badge":"finally","badgeTone":"green"}},"hold":2500}
+  ]}
+ ]}
+</script></div>
+
+  <div class="callout note"><strong>From your notes</strong><p>"Software development is inspired from the real world." You used the city example (schools, houses with area, rooms, size and materials, hospitals, roads, gyms) and wrote that High Level Planning leads to Low Level or Detailed Planning, which leads to Execution, and that this whole thing is called System Design.</p></div>
+
+  <p>Here is the more precise definition you can say out loud in an interview: <em>system design is the process of defining the components, their responsibilities, the data they own, and the way they communicate, so that the system meets its functional requirements while satisfying its quality goals like scale, latency, availability and cost.</em></p>
+
+  <div class="callout tip"><strong>Interview tip</strong><p>A system design interview is not a test of whether you know the "right answer". There usually is no single right answer. Interviewers are watching how you handle ambiguity, whether you ask good questions, whether you reason with numbers, and whether you can explain the trade offs of each choice you make. Think of it as a design review with a future teammate.</p></div>
+</section>
+
+<section class="topic" id="building-steps">
+  <h2>The six steps of building software</h2>
+  <p class="sub">A repeatable recipe that turns a fuzzy idea into a buildable plan.</p>
+
+  <p>Your notes lay out a lovely step by step flow. Let's walk through it, because this exact sequence is also the skeleton of a good interview answer.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"The six steps, applied to Messenger",
+ "width":640,"height":300,
+ "intro":"Watch one idea, a Messenger style chat app, travel through all six steps. Use <b>Step</b> to go at your own pace.",
+ "zones":[{"x":20,"y":20,"w":600,"h":125,"label":"High level design","tone":"brand"},{"x":240,"y":165,"w":380,"h":120,"label":"High level design, continued","tone":"brand"},{"x":20,"y":165,"w":200,"h":120,"label":"Low level design","tone":"green"}],
+ "nodes":[
+  {"id":"s1","x":120,"y":90,"label":"1 · Requirements","sub":"customer, research","w":170},
+  {"id":"s2","x":320,"y":90,"label":"2 · Prioritize","sub":"P1, P2, P3","w":170},
+  {"id":"s3","x":520,"y":90,"label":"3 · Plan resources","sub":"storage, compute, network","w":170},
+  {"id":"s4","x":520,"y":235,"label":"4 · Components","sub":"one job per box","w":170},
+  {"id":"s5","x":330,"y":235,"label":"5 · Tech stack","sub":"tools and protocols","w":150},
+  {"id":"s6","x":120,"y":235,"label":"6 · Detail a box","sub":"SOLID, patterns, OOP","w":160,"tone":"green"}
+ ],
+ "edges":[{"from":"s1","to":"s2"},{"from":"s2","to":"s3"},{"from":"s3","to":"s4"},{"from":"s4","to":"s5"},{"from":"s5","to":"s6"}],
+ "steps":[
+  {"caption":"<b>Requirements.</b> The customer says \"users can chat and see old messages\". Your own research adds the unspoken ones, like \"never lose a message\".","set":{"s1":{"hl":true,"badge":"Messenger"}}},
+  {"caption":"<b>Prioritize.</b> Too much for one release, so split it: P1 one to one chat, P2 group chat, P3 voice calls.","set":{"s1":{"hl":false}},"packets":[{"from":"s1","to":"s2","label":"features"}],"then":{"s2":{"hl":true,"badge":"P1 first"}}},
+  {"caption":"<b>Plan resources.</b> Estimate what P1 costs: bytes to store, requests per second to serve, bandwidth to move. This is the budget step.","set":{"s2":{"hl":false}},"packets":[{"from":"s2","to":"s3","label":"P1 list"}],"then":{"s3":{"hl":true,"badge":"$"}}},
+  {"caption":"<b>Components.</b> Break the product into boxes with one job each: a UI, a Message Processing System and a Notification System.","set":{"s3":{"hl":false}},"packets":[{"from":"s3","to":"s4","label":"budget"}],"then":{"s4":{"hl":true,"badge":"3 boxes"}}},
+  {"caption":"<b>Tech stack and communication.</b> WebSockets between UI and processor, a queue to trigger notifications. Steps 1 to 5 together are the <b>HLD</b>.","set":{"s4":{"hl":false}},"packets":[{"from":"s4","to":"s5","label":"boxes"}],"then":{"s5":{"hl":true}}},
+  {"caption":"<b>Detail each component.</b> Zoom into the message processor and design its classes with SOLID, design patterns and OOP. That is <b>LLD</b>.","set":{"s5":{"hl":false}},"packets":[{"from":"s5","to":"s6","label":"zoom in","tone":"green"}],"then":{"s6":{"hl":true}},"hold":2500}
+ ]}
+</script></div>
+
+  <div class="flow">
+    <span class="box">1 · Requirements</span><span class="arrow">→</span>
+    <span class="box">2 · Prioritize into phases</span><span class="arrow">→</span>
+    <span class="box">3 · Plan resources and budget</span><span class="arrow">→</span>
+    <span class="box">4 · Identify components</span><span class="arrow">→</span>
+    <span class="box">5 · Tech stack and communication</span><span class="arrow">→</span>
+    <span class="box alt">6 · Detail each component</span>
+  </div>
+
+  <h3>1. Requirements</h3>
+  <p>Requirements come from two places: the <strong>customer</strong> tells you some of them, and you <strong>research</strong> the rest yourself (competitor apps, regulations, what users silently expect). Nobody tells you "the chat app should not lose messages", yet everyone expects it.</p>
+
+  <h3>2. Prioritization into phases</h3>
+  <p>You can never build everything at once. Split features into P1 (must ship first), P2 (next), P3 (nice to have). In an interview this is how you keep a 45 minute conversation focused: "For this session I'll focus on sending messages and group chat, and park voice calls as P3."</p>
+
+  <h3>3. Planning with features in hand</h3>
+  <p>Once you know what to build, you plan the <strong>infrastructure and estimations</strong>, which cost real money. Three buckets matter:</p>
+  <div class="grid2">
+    <div class="card"><h4>Storage</h4><p>How many bytes will we keep, for how long, with how many copies?</p></div>
+    <div class="card"><h4>Compute</h4><p>How many requests per second, and how many servers or cores to serve them?</p></div>
+    <div class="card"><h4>Network</h4><p>How much bandwidth flows in and out, and across which regions?</p></div>
+  </div>
+  <p>This is "resource planning plus budget", and it is the reason back of the envelope estimation (later in this phase) exists.</p>
+
+  <h3>4. Components of the system</h3>
+  <p>Break the product into parts that each have one clear job. Your notes used Facebook Messenger: a <strong>UI</strong>, a <strong>Message Processing System</strong>, and a <strong>Notification System</strong>, with the UI talking to the message processor, which in turn triggers notifications.</p>
+  <div class="flow"><span class="box">UI</span><span class="arrow">⇄</span><span class="box">Message Processor</span><span class="arrow">→</span><span class="box alt">Notification System</span></div>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"One message through the Messenger components",
+ "width":640,"height":310,
+ "nodes":[
+  {"id":"alice","shape":"user","x":60,"y":120,"label":"Alice"},
+  {"id":"ui","x":190,"y":120,"label":"UI","sub":"app or web","w":110},
+  {"id":"mp","x":380,"y":120,"label":"Message Processor","sub":"validates, stores","w":160},
+  {"id":"ns","x":560,"y":120,"label":"Notification\nSystem","w":120,"h":54,"tone":"green"},
+  {"id":"bob","shape":"user","x":560,"y":240,"label":"Bob"}
+ ],
+ "edges":[{"from":"alice","to":"ui"},{"from":"ui","to":"mp","both":true},{"from":"mp","to":"ns","label":"trigger"},{"from":"ns","to":"bob","label":"push"}],
+ "steps":[
+  {"caption":"Alice types \"Hi Bob\" into the <b>UI</b>. The UI only handles screens and input.","packets":[{"from":"alice","to":"ui","label":"Hi Bob"}]},
+  {"caption":"The UI hands it to the <b>Message Processor</b>, which validates and stores it. One clear job per box.","packets":[{"from":"ui","to":"mp","label":"message"}],"then":{"mp":{"badge":"saved"}}},
+  {"caption":"The processor answers the UI so Alice sees her tick. That is why the arrow between them goes both ways.","packets":[{"from":"mp","to":"ui","label":"sent ✓","tone":"green"}]},
+  {"caption":"Finally it triggers the <b>Notification System</b>, which pushes an alert to Bob's phone.","packets":[{"from":"mp","to":"ns","label":"notify"},{"from":"ns","to":"bob","label":"push","tone":"green","delay":1050}],"then":{"bob":{"badge":"1 new"}},"hold":2400}
+ ]}
+</script></div>
+
+  <h3>5. Tech stack and communication</h3>
+  <p>Decide what each component is built with (language, database, queue) and how components talk (HTTP, WebSockets, a message queue). Steps 1 to 5 together are what we call <strong>High Level Design</strong>.</p>
+
+  <h3>6. Detailing of each component</h3>
+  <p>Now you zoom into one box, say the Message Processing Service, and design its classes, the relationships between them, and their behaviours, applying SOLID principles, design patterns and OOP. That is <strong>Low Level Design</strong>.</p>
+
+  <div class="callout note"><strong>From your notes</strong><p>You listed: (1) Requirements from customer or self researched, (2) Prioritization into phases P1, P2, P3, (3) Planning with infrastructure and estimations ($) across storage, compute and network, (4) Components of the system using the Messenger example, (5) Decide tech stack and how components communicate, which together "stand under HLD", and (6) Detailing of each component with SOLID, design patterns and OOPs, which "comes under LLD".</p></div>
+</section>
+
+<section class="topic" id="hld-vs-lld">
+  <h2>HLD vs LLD</h2>
+  <p class="sub">Two zoom levels of the same design, and two very different interview rounds.</p>
+
+  <figure class="svg">
+    <svg viewBox="0 0 700 230" role="img" aria-label="Tree splitting system design into HLD and LLD">
+      <g style="font-size:14px">
+        <rect x="260" y="10" width="180" height="44" rx="10" style="fill:var(--brand);"/>
+        <text x="350" y="38" text-anchor="middle" style="fill:#fff;font-weight:700">System Design</text>
+        <path d="M350 54 V80 H170 V104 M350 80 H530 V104" style="stroke:var(--muted);stroke-width:2;fill:none"/>
+        <rect x="60" y="104" width="220" height="44" rx="10" style="fill:var(--brand-soft);stroke:var(--brand);stroke-width:2"/>
+        <text x="170" y="124" text-anchor="middle" style="fill:var(--brand-ink);font-weight:700">HLD</text>
+        <text x="170" y="141" text-anchor="middle" style="fill:var(--brand-ink);font-size:12px">less hands on</text>
+        <rect x="420" y="104" width="220" height="44" rx="10" style="fill:var(--green-soft);stroke:var(--green);stroke-width:2"/>
+        <text x="530" y="124" text-anchor="middle" style="fill:var(--green);font-weight:700">LLD</text>
+        <text x="530" y="141" text-anchor="middle" style="fill:var(--green);font-size:12px">more hands on</text>
+        <text x="170" y="176" text-anchor="middle" style="fill:var(--ink)">Components</text>
+        <text x="170" y="196" text-anchor="middle" style="fill:var(--ink)">Infrastructure</text>
+        <text x="170" y="216" text-anchor="middle" style="fill:var(--ink)">Communication</text>
+        <text x="530" y="176" text-anchor="middle" style="fill:var(--ink)">Class diagrams</text>
+        <text x="530" y="196" text-anchor="middle" style="fill:var(--ink)">Design principles</text>
+        <text x="530" y="216" text-anchor="middle" style="fill:var(--ink)">Design patterns</text>
+      </g>
+    </svg>
+    <figcaption>HLD is the map of the city, LLD is the blueprint of one building.</figcaption>
+  </figure>
+
+  <div class="viz" data-viz="hldzoom"><script type="application/json">
+{"title":"Zoom from HLD into LLD","hint":"Click the boxes"}
+</script></div>
+
+  <table>
+    <thead><tr><th>Aspect</th><th>High Level Design</th><th>Low Level Design</th></tr></thead>
+    <tbody>
+      <tr><td>Question it answers</td><td>What boxes exist and how do they connect?</td><td>How is one box built inside?</td></tr>
+      <tr><td>Artifacts</td><td>Architecture diagram, data flow, API list, capacity estimates</td><td>Class diagrams, interfaces, sequence diagrams, schemas</td></tr>
+      <tr><td>Typical vocabulary</td><td>Load balancer, cache, shard, queue, CDN, replica</td><td>SOLID, Strategy, Observer, Factory, composition</td></tr>
+      <tr><td>Typical interview prompt</td><td>"Design WhatsApp", "Design Uber"</td><td>"Design a parking lot", "Design Splitwise classes"</td></tr>
+      <tr><td>Owner in a company</td><td>Architects, senior and staff engineers</td><td>The engineers building the service</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout note"><strong>From your notes</strong><p>You drew HLD (less hands on: components, infrastructure, communication) and LLD (more hands on: detailing of each component through class diagrams, design principles and design patterns). You also wrote that software development is not just about writing code: you must know where the code is running, how many resources are needed, and how much storage is needed. Those computations are back of the envelope calculations, which is really infrastructure estimation.</p></div>
+
+  <div class="callout tip"><strong>Interview tip</strong><p>This roadmap focuses on HLD, which is what "system design round" usually means at most companies. If the recruiter says "machine coding" or "object oriented design", that's an LLD round, so prepare SOLID and patterns separately.</p></div>
+</section>
+
+<section class="topic" id="requirements">
+  <h2>Functional and non functional requirements</h2>
+  <p class="sub">What the system does, versus how well it does it.</p>
+
+  <p>Think of ordering a pizza. The functional requirement is "I get a pizza". The non functional requirements are "it arrives within 30 minutes, it is hot, the payment is secure, and the shop is open when I'm hungry". A system that delivers a cold pizza two hours late technically works, yet nobody would call it good. Your notes nailed it: a good software project delivers <strong>both</strong>.</p>
+
+  <div class="viz" data-viz="reqsort"><script type="application/json">
+{"title":"Sort the requirements: chat app edition","hint":"Pick a side for each statement"}
+</script></div>
+
+  <div class="grid2">
+    <div class="card"><h4>Functional requirements</h4><p>Features users explicitly need. Usually conveyed by the customer. Phrased as "user can...".</p><p><em>User can chat. User can send a message. User can see old messages.</em></p></div>
+    <div class="card"><h4>Non functional requirements</h4><p>Qualities and characteristics. Often in built and expected, rarely said out loud. Phrased as measurable targets.</p><p><em>p99 latency under 200 ms. 99.99% availability. No message loss.</em></p></div>
+  </div>
+
+  <h3>The eight qualities from your notes, explained properly</h3>
+  <table>
+    <thead><tr><th>Quality</th><th>Plain meaning</th><th>How you make it measurable</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Performance</strong></td><td>How fast and efficiently the system does its work overall.</td><td>Throughput (requests per second), resource usage per request.</td></tr>
+      <tr><td><strong>Latency</strong></td><td>How long one request takes from the user's point of view.</td><td>p50, p95, p99 response time, for example "p99 under 300 ms".</td></tr>
+      <tr><td><strong>Security</strong></td><td>Only the right people can see or change the right data.</td><td>Authentication, authorization, encryption in transit and at rest, audit logs.</td></tr>
+      <tr><td><strong>Ease of use</strong></td><td>Users can accomplish tasks without friction.</td><td>Task completion rate, steps per flow, support tickets.</td></tr>
+      <tr><td><strong>Reliability</strong></td><td>The system does the correct thing, consistently, without failing.</td><td>Error rate, mean time between failures, zero data loss.</td></tr>
+      <tr><td><strong>Scalability</strong></td><td>It keeps performing as load grows, by adding resources.</td><td>"Handles 10x traffic by adding nodes, not rewriting."</td></tr>
+      <tr><td><strong>Availability</strong></td><td>The system responds whenever someone asks.</td><td>Uptime percentage in nines, for example 99.99%.</td></tr>
+      <tr><td><strong>Consistency</strong></td><td>Every reader sees the same, latest data.</td><td>Strong vs eventual, maximum staleness window.</td></tr>
+    </tbody>
+  </table>
+
+  <p>Other NFRs that interviewers love to hear you mention: <strong>durability</strong> (once written, never lost), <strong>maintainability</strong>, <strong>observability</strong> (can we see what's going on), <strong>cost</strong>, and <strong>compliance</strong> (data residency, GDPR).</p>
+
+  <div class="callout warn"><strong>Common mistake</strong><p>Writing NFRs as vague adjectives like "fast" and "scalable". Always attach a number or a comparison. "Feed loads in under 500 ms at p99 for 100 million daily users" is a requirement you can design against; "fast" is not.</p></div>
+
+  <div class="callout tip"><strong>Interview tip</strong><p>NFRs drive almost every architectural choice. Strong consistency pushes you toward a relational database and synchronous replication. High availability with relaxed consistency pushes you toward replicated NoSQL. Low latency pushes you toward caches and CDNs. So say your NFRs early, and refer back to them every time you justify a decision.</p></div>
+</section>
+
+<section class="topic" id="units">
+  <h2>Units of data and time</h2>
+  <p class="sub">The vocabulary of every estimate you will ever make.</p>
+
+  <p>A <strong>bit</strong> is a single 0 or 1. Eight bits make a <strong>byte</strong>. One ASCII character takes one byte. ASCII (American Standard Code for Information Interchange) is simply a coding system that turns characters into numbers, so <code>'A'</code> is stored as 65, <code>'a'</code> as 97. Modern text usually uses UTF8, where English letters still take 1 byte but characters like emojis or Hindi script take 2 to 4 bytes.</p>
+
+  <div class="viz" data-viz="unitladder"><script type="application/json">
+{"title":"Bytes, ladders and nanoseconds","hint":"Type, drag or pick a preset"}
+</script></div>
+
+  <table>
+    <thead><tr><th>Unit</th><th>Bytes (estimation friendly)</th><th>In other units</th><th>Feels like</th></tr></thead>
+    <tbody>
+      <tr><td>1 KB</td><td>10<sup>3</sup> (strictly 1024)</td><td>a thousand bytes</td><td>a short text message with metadata</td></tr>
+      <tr><td>1 MB</td><td>10<sup>6</sup></td><td>10<sup>3</sup> KB</td><td>a compressed photo</td></tr>
+      <tr><td>1 GB</td><td>10<sup>9</sup></td><td>10<sup>6</sup> KB · 10<sup>3</sup> MB</td><td>an hour of SD video</td></tr>
+      <tr><td>1 TB</td><td>10<sup>12</sup></td><td>10<sup>9</sup> KB · 10<sup>6</sup> MB · 10<sup>3</sup> GB</td><td>a large laptop disk</td></tr>
+      <tr><td>1 PB</td><td>10<sup>15</sup></td><td>10<sup>12</sup> KB · 10<sup>9</sup> MB · 10<sup>6</sup> GB · 10<sup>3</sup> TB</td><td>a big company's data lake</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Time</h3>
+  <table>
+    <thead><tr><th>Unit</th><th>Symbol</th><th>Relation to one second</th></tr></thead>
+    <tbody>
+      <tr><td>second</td><td>s</td><td>1</td></tr>
+      <tr><td>millisecond</td><td>ms</td><td>10<sup>3</sup> ms in 1 s</td></tr>
+      <tr><td>microsecond</td><td>µs</td><td>10<sup>6</sup> µs in 1 s</td></tr>
+      <tr><td>nanosecond</td><td>ns</td><td>10<sup>9</sup> ns in 1 s</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout note"><strong>From your notes</strong><p>1 Byte = 8 bits, 1 ASCII character takes 1 byte ('A' = 65), the table from KB up to PB in powers of ten, and 1 s = 10<sup>3</sup> ms = 10<sup>6</sup> µs = 10<sup>9</sup> ns.</p></div>
+
+  <div class="callout info"><strong>Real world</strong><p>Network speeds are quoted in <em>bits</em> per second, storage in <em>bytes</em>. A "1 Gbps" link moves about 125 MB per second, not 1 GB. Mixing these up is the single most common estimation slip.</p></div>
+
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"Bits vs bytes: how long does the transfer take?",
+ "inputs":[
+  {"id":"gbps","label":"Link speed","min":0.1,"max":100,"log":true,"value":1,"format":"num","unit":"Gbps"},
+  {"id":"size","label":"File size","min":1000000,"max":1000000000000,"log":true,"value":1000000000,"format":"bytes"}
+ ],
+ "outputs":[
+  {"label":"Bytes per second","expr":"gbps*1e9/8","format":"bytes","unit":"per second","note":"'bits divided by 8, so '+(+gbps.toPrecision(2))+' Gbps is not '+(+gbps.toPrecision(2))+' GB per second'"},
+  {"label":"Real transfer time","expr":"size/(gbps*1e9/8)","format":"time","tone":"green","note":"'ignoring protocol overhead'"},
+  {"label":"If you forget the 8","expr":"size/(gbps*1e9)","format":"time","tone":"red","note":"'8 times too optimistic, the classic slip'"}
+ ],
+ "presets":[
+  {"label":"Home fiber, 1 GB movie","values":{"gbps":1,"size":1000000000}},
+  {"label":"10 Gbps, 1 TB backup","values":{"gbps":10,"size":1000000000000}},
+  {"label":"100 Mbps, 5 MB photo","values":{"gbps":0.1,"size":5000000}}
+ ],
+ "caption":"Network links are sold in <b>bits</b> per second, files are measured in <b>bytes</b>. Always divide the link speed by 8 before you divide the file size by it."}
+</script></div>
+</section>
+
+<section class="topic" id="latency-numbers">
+  <h2>Latency numbers every engineer should know</h2>
+  <p class="sub">An intuition for what is cheap, what is expensive, and by how many orders of magnitude.</p>
+
+  <p>You never need these to three decimal places. What matters is the <em>ratio</em> between them. Reading from memory is roughly a hundred thousand times faster than a disk seek, and a round trip across the planet is longer than a human blink. Once that intuition sinks in, you'll instinctively reach for caches and avoid chatty network calls.</p>
+
+  <table>
+    <thead><tr><th>Operation</th><th>Classic number</th><th>Modern ballpark</th><th>Human scale (if 1 ns = 1 s)</th></tr></thead>
+    <tbody>
+      <tr><td>L1 cache reference</td><td>0.5 ns</td><td>~1 ns</td><td>half a second</td></tr>
+      <tr><td>Branch mispredict</td><td>5 ns</td><td>~3 ns</td><td>5 seconds</td></tr>
+      <tr><td>L2 cache reference</td><td>7 ns</td><td>~4 ns</td><td>7 seconds</td></tr>
+      <tr><td>Mutex lock or unlock</td><td>25 ns</td><td>~17 ns</td><td>25 seconds</td></tr>
+      <tr><td>Main memory (RAM) reference</td><td>100 ns</td><td>~100 ns</td><td>under 2 minutes</td></tr>
+      <tr><td>Compress 1 KB (fast codec)</td><td>10 µs</td><td>~2 µs</td><td>a few hours</td></tr>
+      <tr><td>Send 1 KB over 1 Gbps network</td><td>10 µs</td><td>10 µs</td><td>about 3 hours</td></tr>
+      <tr><td>SSD random read (4 KB)</td><td>150 µs</td><td>~20 to 100 µs (NVMe)</td><td>about 1 to 2 days</td></tr>
+      <tr><td>Read 1 MB sequentially from memory</td><td>250 µs</td><td>~5 to 50 µs</td><td>about 3 days (classic)</td></tr>
+      <tr><td>Round trip within same data center</td><td>500 µs</td><td>~200 to 500 µs</td><td>about 6 days</td></tr>
+      <tr><td>Read 1 MB sequentially from SSD</td><td>1 ms</td><td>~0.2 to 1 ms</td><td>about 11 days</td></tr>
+      <tr><td>Read 1 MB over 1 Gbps network</td><td>10 ms</td><td>10 ms (1 ms at 10 Gbps)</td><td>about 4 months</td></tr>
+      <tr><td>Hard disk seek</td><td>10 ms</td><td>~5 to 10 ms</td><td>about 4 months</td></tr>
+      <tr><td>Read 1 MB sequentially from hard disk</td><td>20 to 30 ms</td><td>~5 to 10 ms</td><td>about 1 year</td></tr>
+      <tr><td>Round trip across regions (US to Europe and back)</td><td>150 ms</td><td>~80 to 150 ms</td><td>about 5 years</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="bars"><script type="application/json">
+{"title":"How slow is slow? Latency on a log scale","hint":"Switch to linear and watch the fast ones vanish",
+ "items":[
+  {"label":"L1 cache reference","value":0.5,"display":"0.5 ns","tone":"green"},
+  {"label":"Branch mispredict","value":5,"display":"5 ns","tone":"green"},
+  {"label":"L2 cache reference","value":7,"display":"7 ns","tone":"green"},
+  {"label":"Mutex lock or unlock","value":25,"display":"25 ns","tone":"green"},
+  {"label":"RAM reference","value":100,"display":"100 ns","tone":"green"},
+  {"label":"Compress 1 KB","value":10000,"display":"10 µs","tone":"blue"},
+  {"label":"Send 1 KB over 1 Gbps","value":10000,"display":"10 µs","tone":"blue"},
+  {"label":"SSD random read","value":150000,"display":"150 µs","tone":"amber"},
+  {"label":"Read 1 MB from RAM","value":250000,"display":"250 µs","tone":"amber"},
+  {"label":"Data center round trip","value":500000,"display":"500 µs","tone":"amber"},
+  {"label":"Read 1 MB from SSD","value":1000000,"display":"1 ms","tone":"amber"},
+  {"label":"Read 1 MB over 1 Gbps","value":10000000,"display":"10 ms","tone":"red"},
+  {"label":"Hard disk seek","value":10000000,"display":"10 ms","tone":"red"},
+  {"label":"Read 1 MB from hard disk","value":30000000,"display":"30 ms","tone":"red"},
+  {"label":"Round trip US to Europe","value":150000000,"display":"150 ms","tone":"red"}
+ ],
+ "caption":"The classic numbers from the table. On the log scale every big step is about 10 times slower; flip to <b>Linear scale</b> and everything faster than a disk seek shrinks to a sliver. Green lives in the CPU and RAM, blue and amber are local work, SSDs and the data center network, red is the spinning disk and the speed of light."}
+</script></div>
+
+  <h3>Why arrays beat linked lists</h3>
+  <p>The CPU never fetches a single byte from RAM. It fetches a whole <em>cache line</em> (usually 64 bytes) into the tiny, super fast L1 and L2 caches. Arrays store elements in contiguous memory, so when you read element 0, elements 1 to 15 (for 4 byte ints) come along for free. A linked list scatters its nodes across memory, so every <code>next</code> pointer can be a fresh 100 ns trip to RAM. Same Big O for a scan, wildly different real speed.</p>
+
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"Array vs linked list: scanning N elements",
+ "inputs":[
+  {"id":"n","label":"Number of elements","min":1000,"max":1000000000,"log":true,"value":1000000,"format":"num"},
+  {"id":"size","label":"Bytes per element","min":4,"max":64,"step":4,"value":4,"format":"num","unit":"bytes"}
+ ],
+ "outputs":[
+  {"label":"Array scan","expr":"n*1e-9+ceil(n*size/64)*100e-9","format":"time","tone":"green","note":"ceil(n*size/64).toLocaleString()+' cache misses, '+floor(64/size)+' elements arrive per 64 byte line'"},
+  {"label":"Linked list scan","expr":"n*100e-9","format":"time","tone":"red","note":"'one RAM trip per node: '+round(n).toLocaleString()+' misses'"},
+  {"label":"Array advantage","expr":"round(n*100e-9/(n*1e-9+ceil(n*size/64)*100e-9))+'x faster'","format":"raw","tone":"brand","note":"'and the hardware prefetcher usually widens the gap further'"}
+ ],
+ "presets":[{"label":"1 M ints","values":{"n":1000000,"size":4}},{"label":"1 M small structs (16 bytes)","values":{"n":1000000,"size":16}},{"label":"Big 64 byte records","values":{"n":1000000,"size":64}}],
+ "caption":"A simplified model: a cache hit costs about 1 ns and a miss about 100 ns. The array pays one miss per cache line, the linked list pays one miss per node. Notice that the advantage shrinks as elements grow toward 64 bytes, because fewer of them fit in each line."}
+</script></div>
+
+  <div class="callout note"><strong>From your notes</strong><p>Read from main memory or RAM takes about 100 ns, and RAM is attached to two kinds of cache: L1 (0.5 ns, fast with limited space) and L2 (7 ns, comparatively slower with larger space). Caches help avoid unnecessary time consuming jobs. Arrays store elements in contiguous locations, so they fit nicely in L1 cache and give very fast reads and writes, which is not the case for linked lists whose elements are scattered.</p></div>
+
+  <div class="callout tip"><strong>Interview tip</strong><p>Memorize five anchors: RAM ~100 ns, SSD ~100 µs, same data center round trip ~0.5 ms, disk seek ~10 ms, cross continent round trip ~150 ms. That is enough to justify "put it in a cache", "batch these calls", or "serve from a region close to the user".</p></div>
+</section>
+
+<section class="topic" id="io-types">
+  <h2>Memory, disk and network I/O</h2>
+  <p class="sub">Where data lives decides how fast you can get to it.</p>
+
+  <p>Every piece of data you read comes from one of three places. Using your notes' numbers for reading 1 MB sequentially:</p>
+  <table>
+    <thead><tr><th>Source</th><th>1 MB sequential read</th><th>Verdict</th><th>Typical use</th></tr></thead>
+    <tbody>
+      <tr><td>Main memory (RAM)</td><td>~250 µs</td><td>Fastest</td><td>Caches like Redis, in memory computation</td></tr>
+      <tr><td>Network (1 Gbps)</td><td>~10 ms</td><td>Slower</td><td>Calling another service, reading from a remote DB</td></tr>
+      <tr><td>Spinning disk</td><td>~30 ms</td><td>Slowest</td><td>Cheap bulk storage, archives</td></tr>
+    </tbody>
+  </table>
+
+  <p>Notice something surprising: fetching from <em>another machine's memory</em> over a fast data center network can beat reading from your <em>own spinning disk</em>. That single fact is why distributed caches like Redis and Memcached are so useful. With modern NVMe SSDs the disk number drops dramatically (around 0.2 to 1 ms per MB), but RAM is still one to two orders of magnitude ahead.</p>
+
+  <div class="viz" data-viz="iorace"><script type="application/json">
+{"title":"The 1 MB read race","hint":"Pick a hardware setup"}
+</script></div>
+
+  <h3>Big data: MapReduce vs Spark</h3>
+  <p>Hadoop MapReduce writes intermediate results to disk between each step, so a job with ten stages pays the disk cost ten times. Apache Spark keeps intermediate datasets in RAM wherever possible, which is why it is often 10 to 100 times faster for iterative jobs like machine learning. The lesson generalizes: <strong>avoid disk and network I/O on the hot path</strong>.</p>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"MapReduce: disk between stages","text":"Each stage writes its output to disk, and the next stage reads it back. Slow round trips (long packets) happen at every boundary.","viz":"flow","opts":{
+  "title":"Hadoop MapReduce, three stage job","width":680,"height":270,
+  "nodes":[
+   {"id":"in","shape":"db","x":70,"y":80,"label":"Input","w":80},
+   {"id":"s1","x":210,"y":80,"label":"Stage 1","sub":"map","w":100},
+   {"id":"s2","x":350,"y":80,"label":"Stage 2","sub":"reduce","w":100},
+   {"id":"s3","x":490,"y":80,"label":"Stage 3","sub":"iterate","w":100},
+   {"id":"out","shape":"db","x":610,"y":80,"label":"Output","w":80},
+   {"id":"st","shape":"db","x":350,"y":210,"label":"Local disk","w":110,"tone":"red"}
+  ],
+  "edges":[{"from":"in","to":"s1"},{"from":"s1","to":"st"},{"from":"st","to":"s2","both":true},{"from":"st","to":"s3"},{"from":"s3","to":"out"}],
+  "steps":[
+   {"caption":"Stage 1 reads the input and runs the map step.","packets":[{"from":"in","to":"s1","label":"read"}],"then":{"s1":{"hl":true}}},
+   {"caption":"Its intermediate result is <b>written to disk</b>. Slow.","set":{"s1":{"hl":false}},"packets":[{"from":"s1","to":"st","label":"write","tone":"red","dur":1800}],"then":{"st":{"badge":"1 write"}}},
+   {"caption":"Stage 2 has to <b>read it back from disk</b> before it can start.","packets":[{"from":"st","to":"s2","label":"read","tone":"red","dur":1800}],"then":{"s2":{"hl":true}}},
+   {"caption":"Then writes its own result to disk again.","set":{"s2":{"hl":false}},"packets":[{"from":"s2","to":"st","label":"write","tone":"red","dur":1800}],"then":{"st":{"badge":"2 writes"}}},
+   {"caption":"Stage 3 reads it back, and only then produces output. Ten stages would pay this toll ten times.","packets":[{"from":"st","to":"s3","label":"read","tone":"red","dur":1800},{"from":"s3","to":"out","label":"done","delay":1900}],"then":{"out":{"hl":true,"badge":"slow"}},"hold":2500}
+  ]}},
+ {"label":"Spark: in memory","text":"Intermediate datasets stay in RAM between stages, so the hand off is nearly instant. Same job, far fewer slow trips.","viz":"flow","opts":{
+  "title":"Apache Spark, same three stage job","width":680,"height":270,
+  "nodes":[
+   {"id":"in","shape":"db","x":70,"y":80,"label":"Input","w":80},
+   {"id":"s1","x":210,"y":80,"label":"Stage 1","sub":"map","w":100},
+   {"id":"s2","x":350,"y":80,"label":"Stage 2","sub":"reduce","w":100},
+   {"id":"s3","x":490,"y":80,"label":"Stage 3","sub":"iterate","w":100},
+   {"id":"out","shape":"db","x":610,"y":80,"label":"Output","w":80},
+   {"id":"ram","x":350,"y":210,"label":"RAM","sub":"cached datasets","w":130,"tone":"green"}
+  ],
+  "edges":[{"from":"in","to":"s1"},{"from":"s1","to":"ram"},{"from":"ram","to":"s2","both":true},{"from":"ram","to":"s3"},{"from":"s3","to":"out"}],
+  "steps":[
+   {"caption":"Stage 1 reads the input once, just like before.","packets":[{"from":"in","to":"s1","label":"read"}],"then":{"s1":{"hl":true}}},
+   {"caption":"Intermediate results go to <b>memory</b>, not disk, and flow straight on through the stages.","set":{"s1":{"hl":false}},"seq":true,"packets":[{"from":"s1","to":"ram","tone":"green","dur":350},{"from":"ram","to":"s2","tone":"green","dur":350},{"from":"s2","to":"ram","tone":"green","dur":350},{"from":"ram","to":"s3","tone":"green","dur":350}],"then":{"ram":{"badge":"in memory"},"s3":{"hl":true}}},
+   {"caption":"Output arrives while MapReduce is still waiting on its disk. That is why Spark is often 10 to 100 times faster for iterative jobs.","set":{"s3":{"hl":false}},"packets":[{"from":"s3","to":"out","label":"done","tone":"green"}],"then":{"out":{"hl":true,"badge":"fast","badgeTone":"green"}},"hold":2500}
+  ]}}
+]}
+</script></div>
+
+  <div class="callout note"><strong>From your notes</strong><p>In big data, disk I/O is the slowest and network I/O is expensive (that is what MapReduce operations pay), while RAM or memory I/O is the fastest, which is what Spark does with in memory computation.</p></div>
+</section>
+
+<section class="topic" id="estimation">
+  <h2>Back of the envelope estimation</h2>
+  <p class="sub">Quick, rough math that tells you whether you need one server or ten thousand.</p>
+
+  <p>You are not trying to be exact. You are trying to land within a factor of ten, so that you know whether a design choice is reasonable. If your math says 50 requests per second, one modest server will do. If it says 5 million, you need sharding, caching and a lot of thought.</p>
+
+  <h3>The cheat sheet</h3>
+  <div class="grid2">
+    <div class="card"><h4>Seconds in a day</h4><p>86,400 ≈ <strong>10<sup>5</sup></strong>. This one trick makes daily to per second conversion trivial.</p></div>
+    <div class="card"><h4>Seconds in a month and a year</h4><p>Month ≈ 2.5 × 10<sup>6</sup>. Year ≈ 3 × 10<sup>7</sup>.</p></div>
+    <div class="card"><h4>Big numbers</h4><p>Thousand 10<sup>3</sup>, Million 10<sup>6</sup>, Billion 10<sup>9</sup>, Trillion 10<sup>12</sup>.</p></div>
+    <div class="card"><h4>Peak factor</h4><p>Peak traffic is usually 2 to 5 times the average. Design for peak.</p></div>
+    <div class="card"><h4>Replication factor</h4><p>Multiply storage by 3 if data is stored with three copies.</p></div>
+    <div class="card"><h4>A server, roughly</h4><p>A typical app server handles a few thousand simple requests per second. A single SQL DB comfortably handles a few thousand writes per second.</p></div>
+  </div>
+
+  <h3>The four step method</h3>
+  <ol>
+    <li><strong>State assumptions</strong>: daily active users (DAU), actions per user per day, size of each object.</li>
+    <li><strong>Traffic (QPS)</strong>: total daily actions ÷ 10<sup>5</sup>, then multiply by the peak factor. Split reads and writes.</li>
+    <li><strong>Storage</strong>: writes per day × object size × retention days × replication factor.</li>
+    <li><strong>Bandwidth</strong>: QPS × object size, separately for ingress (writes) and egress (reads).</li>
+  </ol>
+
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"Back of the envelope calculator",
+ "inputs":[
+  {"id":"dau","label":"Daily active users","min":100000,"max":2000000000,"log":true,"value":100000000,"format":"num"},
+  {"id":"w","label":"Writes per user per day","min":0,"max":100,"step":0.5,"value":1,"format":"num"},
+  {"id":"r","label":"Reads per user per day","min":0,"max":500,"step":1,"value":50,"format":"num"},
+  {"id":"size","label":"Size of one object","min":100,"max":10000000,"log":true,"value":1000,"format":"bytes"},
+  {"id":"peak","label":"Peak factor","min":1,"max":10,"step":0.5,"value":3,"format":"num","unit":"x"},
+  {"id":"rep","label":"Replicas","min":1,"max":5,"step":1,"value":3,"format":"num","unit":"copies"}
+ ],
+ "outputs":[
+  {"label":"Writes per second","expr":"dau*w/1e5","format":"num","note":"'peak about '+round(dau*w/1e5*peak).toLocaleString()+' per second'","bar":"dau*w/1e5*peak/20000"},
+  {"label":"Reads per second","expr":"dau*r/1e5","format":"num","note":"'peak about '+round(dau*r/1e5*peak).toLocaleString()+' per second'","bar":"dau*r/1e5*peak/1000000"},
+  {"label":"Read to write ratio","expr":"(w==0&&r==0)?'no traffic':w==0?'reads only':r==0?'writes only':(r>=w?round(r/w)+' : 1':'1 : '+round(w/r))","format":"raw","note":"r>=5*w?'read heavy: add caches and read replicas':w>=5*r?'write heavy: think sharding and queues':'fairly balanced'"},
+  {"label":"Storage per year","expr":"dau*w*size*365*rep","format":"bytes","tone":"amber","note":"'including '+rep+' copies; '+(dau*w*size>=1e9?round(dau*w*size/1e9).toLocaleString()+' GB':round(dau*w*size/1e6).toLocaleString()+' MB')+' of new data per day'"},
+  {"label":"Peak egress bandwidth","expr":"dau*r/1e5*peak*size","format":"bytes","unit":"per second","tone":"blue","note":"'about '+round(dau*r/1e5*peak*size*8/1e6).toLocaleString()+' Mbps'"},
+  {"label":"App servers at peak","expr":"max(1,ceil(dau*(r+w)/1e5*peak/2000))","format":"int","tone":"green","note":"'assuming about 2,000 simple requests per second each'"}
+ ],
+ "presets":[
+  {"label":"Social feed (worked example)","values":{"dau":100000000,"w":1,"r":50,"size":1000,"peak":3,"rep":3}},
+  {"label":"Photo sharing","values":{"dau":1000000,"w":1,"r":20,"size":500000,"peak":3,"rep":3}},
+  {"label":"Chat app at WhatsApp scale","values":{"dau":500000000,"w":40,"r":40,"size":100,"peak":3,"rep":3}},
+  {"label":"Small internal tool","values":{"dau":100000,"w":5,"r":20,"size":2000,"peak":2,"rep":2}}
+ ],
+ "caption":"Uses the 10<sup>5</sup> seconds per day shortcut, exactly like the worked example below. Try a preset, then change one assumption at a time and notice which outputs move, and by how much. Always finish with a \"so what\"."}
+</script></div>
+
+  <h3>Worked example: a simple social feed</h3>
+  <pre class="diagram">Assumptions
+  DAU                      = 100 million  = 10^8
+  Posts written per user   = 1 per day
+  Posts read per user      = 50 per day
+  Size of one post         = 1 KB (text + metadata)
+
+Traffic
+  Writes/day  = 10^8                 → 10^8 / 10^5  = 1,000 writes/s   (peak ×3 ≈ 3,000)
+  Reads/day   = 50 × 10^8 = 5×10^9   → 5×10^9 / 10^5 = 50,000 reads/s  (peak ×3 ≈ 150,000)
+  Read : write ratio = 50 : 1  → this is a read heavy system, caching will pay off
+
+Storage
+  Per day   = 10^8 × 1 KB = 100 GB
+  Per year  = 100 GB × 365 ≈ 36.5 TB
+  With 3 replicas ≈ 110 TB per year
+
+Bandwidth
+  Ingress = 1,000/s × 1 KB  ≈ 1 MB/s
+  Egress  = 50,000/s × 1 KB ≈ 50 MB/s  (≈ 400 Mbps)</pre>
+
+  <p>From those few lines you already know a lot: it's heavily read biased (so add caches and read replicas), the storage grows by tens of terabytes per year (so plan for sharding), and the bandwidth is comfortable for a handful of servers behind a load balancer.</p>
+
+  <div class="callout warn"><strong>Common mistake</strong><p>Spending ten minutes on arithmetic. Round aggressively (86,400 becomes 100,000, 365 becomes 400 if it helps), say "roughly", and move on. The interviewer cares that you reached the right order of magnitude and used it to make a decision.</p></div>
+
+  <div class="callout tip"><strong>Interview tip</strong><p>Always finish an estimate with a "so what". For example: "50k reads per second at peak 150k means a single database won't cut it, so I'll put a cache in front and use read replicas." Numbers without conclusions earn little credit.</p></div>
+</section>
+
+<section class="topic" id="availability-nines">
+  <h2>Availability and the nines</h2>
+  <p class="sub">How much downtime each extra nine actually buys you.</p>
+
+  <p>Your notes define availability nicely: if the system responds back at any time, even if it returns an error, it is said to be available. More formally, availability is the fraction of time the system is up and serving:</p>
+  <pre><code>Availability = uptime / (uptime + downtime)</code></pre>
+
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"Nines to downtime calculator",
+ "inputs":[{"id":"n","label":"Number of nines","min":1,"max":6,"step":0.01,"value":3,"format":"fixed2"}],
+ "outputs":[
+  {"label":"Availability","expr":"(100-100*pow(10,-n)).toFixed(5).replace(/0+$/,'').replace(/\\.$/,'')+'%'","format":"raw","tone":"brand"},
+  {"label":"Downtime per year","expr":"pow(10,-n)*365*86400","format":"time","tone":"red","note":"n<2.5?'a single bad deploy can eat this':n<3.5?'room for a few incidents a year':n<4.5?'needs automatic failover':'needs redundancy across zones or regions, no human in the loop'"},
+  {"label":"Per month","expr":"pow(10,-n)*365*86400/12","format":"time","tone":"amber"},
+  {"label":"Per week","expr":"pow(10,-n)*7*86400","format":"time","tone":"amber"},
+  {"label":"Per day","expr":"pow(10,-n)*86400","format":"time","tone":"green"}
+ ],
+ "presets":[
+  {"label":"99%","values":{"n":2}},
+  {"label":"99.9%","values":{"n":3}},
+  {"label":"99.95%","values":{"n":3.30103}},
+  {"label":"99.99%","values":{"n":4}},
+  {"label":"99.999%","values":{"n":5}},
+  {"label":"99.9999%","values":{"n":6}}
+ ],
+ "caption":"Drag the slider between whole nines too: 99.95% sits at about 3.3 nines. Every full extra nine cuts the downtime budget by exactly 10 times."}
+</script></div>
+
+  <table>
+    <thead><tr><th>Availability</th><th>Nickname</th><th>Downtime per year</th><th>Per month</th><th>Per day</th></tr></thead>
+    <tbody>
+      <tr><td>99%</td><td>two nines</td><td>3.65 days</td><td>7.3 hours</td><td>14.4 minutes</td></tr>
+      <tr><td>99.9%</td><td>three nines</td><td>8.76 hours</td><td>43.8 minutes</td><td>1.44 minutes</td></tr>
+      <tr><td>99.99%</td><td>four nines</td><td>52.6 minutes</td><td>4.38 minutes</td><td>8.6 seconds</td></tr>
+      <tr><td>99.999%</td><td>five nines</td><td>5.26 minutes</td><td>26.3 seconds</td><td>0.86 seconds</td></tr>
+      <tr><td>99.9999%</td><td>six nines</td><td>31.5 seconds</td><td>2.6 seconds</td><td>86 milliseconds</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout fix"><strong>Correction to your notes</strong><p>Your math was right (99% leaves 3.65 days, 99.9% leaves 0.365 days, 99.99% leaves 0.0365 days, 99.9999% leaves 0.000365 days unavailable). Two refinements make it interview ready: convert to human units (0.365 days is about 8.8 hours, 0.000365 days is about 31 seconds), and don't skip <strong>five nines</strong> (about 5 minutes per year), because that's the number people quote most for critical systems.</p></div>
+
+  <p>Why is each extra nine so expensive? Because faults come from everywhere. As your notes say, companies run a complex mix of compute (which has faults), storage (which has faults) and networks (which are unreliable), and on top of that there are data center failures, electricity issues, natural calamities and plain human error. Every nine means surviving a rarer and nastier class of failure, usually by adding redundancy across racks, zones and regions.</p>
+
+  <div class="viz" data-viz="bars"><script type="application/json">
+{"title":"Downtime allowed per year, nine by nine",
+ "items":[
+  {"label":"99% · two nines","value":315360,"display":"3.65 days","tone":"red"},
+  {"label":"99.9% · three nines","value":31536,"display":"8.76 hours","tone":"amber"},
+  {"label":"99.95%","value":15768,"display":"4.38 hours","tone":"amber"},
+  {"label":"99.99% · four nines","value":3153.6,"display":"52.6 min","tone":"blue"},
+  {"label":"99.999% · five nines","value":315.36,"display":"5.26 min","tone":"green"},
+  {"label":"99.9999% · six nines","value":31.536,"display":"31.5 s","tone":"green"}
+ ],
+ "caption":"Each extra nine divides the allowed downtime by 10. Switch to <b>Linear scale</b>: everything past three nines becomes almost invisible, which is a good picture of how hard those last nines are to earn."}
+</script></div>
+
+  <div class="callout info"><strong>Real world</strong><p>Cloud providers publish SLAs such as 99.99% for a multi zone setup. An <em>SLA</em> is the contractual promise, an <em>SLO</em> is your internal target (usually stricter), and an <em>SLI</em> is the actual measured number. Interviewers like candidates who use these three words correctly.</p></div>
+</section>
+
+<section class="topic" id="availability-vs-reliability">
+  <h2>Availability vs reliability: a first look</h2>
+  <p class="sub">Responding is not the same as being correct.</p>
+
+  <p>A vending machine that always lights up and takes your coin but drops the wrong snack half the time is highly <em>available</em> but not very <em>reliable</em>. A machine that always gives the right snack but is switched off every night is reliable but less available.</p>
+
+  <div class="viz" data-viz="vending"><script type="application/json">
+{"title":"The vending machine experiment","hint":"Set the dials, insert coins"}
+</script></div>
+  <div class="grid2">
+    <div class="card"><h4>Availability</h4><p>Is it up and responding when I call it? Measured in uptime percentage.</p></div>
+    <div class="card"><h4>Reliability</h4><p>Does it keep working correctly over time without failing? Often expressed as 1 minus the probability of failure, or as mean time between failures.</p></div>
+  </div>
+  <p>The relationship: a highly reliable system is usually highly available (it rarely fails, so it is rarely down). But a highly available system is not necessarily reliable, because it might respond quickly with errors or wrong data. You'll go deeper into this, plus the MTBF and MTTR math, in Phase 2.</p>
+  <div class="callout tip"><strong>Interview tip</strong><p>A neat one liner: "Availability improves when we recover faster (lower MTTR, for example by fixing bugs and failing over quickly). Reliability improves when we fail less often (higher MTBF)."</p></div>
+</section>
+
+<section class="topic" id="paradigms">
+  <h2>Programming paradigms in one page</h2>
+  <p class="sub">A short detour from your notes that helps when you choose a tech stack.</p>
+
+  <table>
+    <thead><tr><th>Paradigm</th><th>Core idea</th><th>Examples</th><th>Where it shines</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Procedural</strong></td><td>A program is a sequence of steps and procedures, with boolean decisions along the way.</td><td>C</td><td>Kernels, drivers, numerical and statistical code</td></tr>
+      <tr><td><strong>Object oriented</strong></td><td>Model real world entities as objects with state and behaviour, and the relationships between them.</td><td>Java, C++, Python, JavaScript (trying to be)</td><td>Most business applications and modern services</td></tr>
+      <tr><td><strong>Functional</strong></td><td>Functions are first class citizens: you can store them in variables, pass them as arguments, assign and return them. Data is immutable. "Write less, get more."</td><td>Scala, Haskell, Elixir, also parts of JS and Java</td><td>Highly concurrent, scalable systems, data pipelines</td></tr>
+      <tr><td><strong>Declarative</strong></td><td>Say <em>what</em> you want, not <em>how</em> to get it.</td><td>SQL, HTML, Terraform</td><td>Querying data, configuration, infrastructure</td></tr>
+    </tbody>
+  </table>
+
+  <p>Why does a system designer care? Immutability and pure functions make concurrency safer, which is why Spark and Kafka Streams lean functional. Declarative SQL lets the database's optimizer pick the execution plan for you.</p>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Procedural","text":"Same task in every tab: add up the amounts of the paid orders. Procedural code is a recipe of steps, a loop and a decision, with state that changes as you go.","viz":"flow","opts":{
+  "title":"Procedural: step by step","width":640,"height":240,
+  "nodes":[
+   {"id":"a","x":90,"y":100,"label":"Read orders","w":120},
+   {"id":"b","x":250,"y":100,"label":"Next order","sub":"loop","w":120},
+   {"id":"c","x":410,"y":100,"label":"Is it paid?","sub":"if","w":120,"tone":"amber"},
+   {"id":"d","x":560,"y":100,"label":"total += amount","w":130,"tone":"green"}
+  ],
+  "edges":[{"from":"a","to":"b"},{"from":"b","to":"c"},{"from":"c","to":"d","label":"yes"},{"from":"d","to":"b","curve":-70},{"from":"c","to":"b","curve":40,"label":"no","dashed":true}],
+  "steps":[
+   {"caption":"Load the list, then start the loop.","packets":[{"from":"a","to":"b","label":"orders"}]},
+   {"caption":"Order 1 is paid, so we mutate <code>total</code>.","seq":true,"packets":[{"from":"b","to":"c","label":"order 1"},{"from":"c","to":"d","label":"paid"}],"then":{"d":{"badge":"total 40"}}},
+   {"caption":"Back to the top of the loop. Order 2 is unpaid, so we skip it.","seq":true,"packets":[{"from":"d","to":"b"},{"from":"b","to":"c","label":"order 2"},{"from":"c","to":"b","label":"skip","tone":"amber","via":[{"x":330,"y":81}]}]},
+   {"caption":"Order 3 is paid. You control every step, which is why C shines for kernels and drivers.","seq":true,"packets":[{"from":"b","to":"c","label":"order 3"},{"from":"c","to":"d","label":"paid"}],"then":{"d":{"badge":"total 100"}},"hold":2500}
+  ]}},
+ {"label":"Object oriented","text":"Objects bundle state with behaviour and ask each other to do things. Each class owns one responsibility.","viz":"flow","opts":{
+  "title":"Object oriented: objects sending messages","width":640,"height":240,
+  "nodes":[
+   {"id":"o","x":110,"y":110,"label":"Order","sub":"items, status","w":130},
+   {"id":"p","x":320,"y":110,"label":"Payment","sub":"pay(amount)","w":130,"tone":"blue"},
+   {"id":"i","x":530,"y":110,"label":"Inventory","sub":"reserve(items)","w":130,"tone":"green"}
+  ],
+  "edges":[{"from":"o","to":"p","both":true},{"from":"o","to":"i","curve":60}],
+  "steps":[
+   {"caption":"The <b>Order</b> object asks <b>Payment</b> to charge the customer. It does not care how payment works inside.","packets":[{"from":"o","to":"p","label":"pay(60)"}]},
+   {"caption":"Payment answers, and the Order updates its own state.","packets":[{"from":"p","to":"o","label":"ok","tone":"green"}],"then":{"o":{"badge":"paid"}}},
+   {"caption":"Then it asks <b>Inventory</b> to reserve the items. This is how most business services are modelled.","packets":[{"from":"o","to":"i","label":"reserve"}],"then":{"i":{"badge":"reserved"}},"hold":2500}
+  ]}},
+ {"label":"Functional","text":"Data flows through pure functions. Every stage returns a new list and nothing is mutated, so stages are safe to run in parallel.","viz":"flow","opts":{
+  "title":"Functional: a pipeline of pure functions","width":640,"height":220,
+  "nodes":[
+   {"id":"l","shape":"db","x":70,"y":100,"label":"orders","w":80},
+   {"id":"f","x":220,"y":100,"label":"filter","sub":"paid only","w":110},
+   {"id":"m","x":370,"y":100,"label":"map","sub":"to amount","w":110},
+   {"id":"r","x":530,"y":100,"label":"reduce","sub":"sum","w":110,"tone":"green"}
+  ],
+  "edges":[{"from":"l","to":"f"},{"from":"f","to":"m"},{"from":"m","to":"r"}],
+  "steps":[
+   {"caption":"Three orders enter <code>filter</code>. The unpaid one simply does not make it into the new list.","packets":[{"from":"l","to":"f","count":2,"gap":300},{"from":"l","to":"f","tone":"red","lost":true,"delay":600}]},
+   {"caption":"<code>map</code> turns each paid order into its amount, again producing a new list.","packets":[{"from":"f","to":"m","count":2,"gap":300}]},
+   {"caption":"<code>reduce</code> folds the amounts into one total. No variable was ever overwritten, which is why Spark and Kafka Streams love this style.","packets":[{"from":"m","to":"r","label":"40, 60","count":1}],"then":{"r":{"badge":"100"}},"hold":2500}
+  ]}},
+ {"label":"Declarative","text":"You state what you want and the engine decides how. The SQL optimizer picks the cheapest plan for you.","viz":"flow","opts":{
+  "title":"Declarative: say what, not how","width":640,"height":250,
+  "nodes":[
+   {"id":"q","x":100,"y":125,"label":"SQL query","sub":"SUM where paid","w":140},
+   {"id":"opt","x":300,"y":125,"label":"Optimizer","sub":"picks the how","w":130,"tone":"amber"},
+   {"id":"a","x":510,"y":65,"label":"Plan A","sub":"use the index","w":140,"tone":"green"},
+   {"id":"b","x":510,"y":185,"label":"Plan B","sub":"full table scan","w":140,"tone":"muted"}
+  ],
+  "edges":[{"from":"q","to":"opt"},{"from":"opt","to":"a"},{"from":"opt","to":"b","dashed":true}],
+  "steps":[
+   {"caption":"You write one line of SQL. No loops, no ifs.","packets":[{"from":"q","to":"opt","label":"SELECT"}]},
+   {"caption":"The optimizer compares possible plans using table statistics.","packets":[{"from":"opt","to":"a","label":"cost?","dur":700},{"from":"opt","to":"b","label":"cost?","dur":700}],"then":{"b":{"dim":true,"badge":"too slow"}}},
+   {"caption":"It runs the cheapest one. Terraform and HTML work the same way: describe the result, let the engine do the steps.","packets":[{"from":"opt","to":"a","label":"run","tone":"green"}],"then":{"a":{"hl":true,"badge":"chosen"}},"hold":2500}
+  ]}}
+]}
+</script></div>
+  <div class="callout note"><strong>From your notes</strong><p>You also sketched an app written in Java talking to MySQL through a translator, the ORM (Object Relational Mapper), with the observation that the ORM has no role in optimisation. That's a fair warning: an ORM translates objects to SQL, but it won't add indexes or fix a slow query. You still need to understand the SQL it generates, and the classic trap to watch for is the "N plus 1 queries" problem.</p></div>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"The ORM and the N plus 1 trap","hint":"Pick a scenario",
+ "width":640,"height":260,
+ "intro":"A Java app asks the ORM for 10 orders and their customers. Pick a scenario to see what SQL actually reaches MySQL.",
+ "nodes":[
+  {"id":"app","x":90,"y":130,"label":"Java app","sub":"objects","w":120},
+  {"id":"orm","x":300,"y":130,"label":"ORM","sub":"objects to SQL","w":130,"tone":"amber"},
+  {"id":"db","shape":"db","x":530,"y":130,"label":"MySQL","w":110,"tone":"blue"}
+ ],
+ "edges":[{"from":"app","to":"orm","both":true},{"from":"orm","to":"db","both":true}],
+ "scenarios":[
+  {"label":"N plus 1 queries","steps":[
+   {"caption":"The app calls <code>findRecentOrders()</code>. The ORM sends one query for the 10 orders.","packets":[{"from":"app","to":"orm","label":"orders?"},{"from":"orm","to":"db","label":"1 query","delay":1000}],"then":{"db":{"badge":"1 query"}}},
+   {"caption":"The app loops and touches <code>order.customer</code>. Lazy loading fires <b>one more query per order</b>.","packets":[{"from":"orm","to":"db","tone":"red","count":10,"gap":180,"dur":700}],"then":{"db":{"badge":"11 queries","badgeTone":"red","tone":"red"}}},
+   {"caption":"Eleven round trips for one screen. With 1,000 orders it would be 1,001. The ORM translated faithfully; it did not optimise.","packets":[{"from":"db","to":"orm","label":"rows"},{"from":"orm","to":"app","label":"objects","delay":1000}],"hold":2500}
+  ]},
+  {"label":"Fixed with a join","steps":[
+   {"caption":"Same request, but now you tell the ORM to fetch customers eagerly (a join or a batch fetch).","packets":[{"from":"app","to":"orm","label":"orders?"}]},
+   {"caption":"One SQL statement with a <code>JOIN</code> brings orders and customers together.","packets":[{"from":"orm","to":"db","label":"JOIN","tone":"green"}],"then":{"db":{"badge":"1 query","badgeTone":"green"}}},
+   {"caption":"One round trip instead of eleven. Knowing the SQL your ORM generates is still your job.","packets":[{"from":"db","to":"orm","label":"rows","tone":"green"},{"from":"orm","to":"app","label":"objects","tone":"green","delay":1000}],"then":{"app":{"hl":true}},"hold":2500}
+  ]}
+ ]}
+</script></div>
+</section>
+
+<section class="topic" id="recap">
+  <h2>Recap and practice questions</h2>
+  <p class="sub">Check yourself before moving on to distributed systems.</p>
+  <ul>
+    <li>System design is planning before building: HLD (components, infra, communication), then LLD (classes, patterns), then code.</li>
+    <li>Follow the recipe: requirements, prioritize, estimate resources, components, tech stack and communication, then detail.</li>
+    <li>Functional requirements say what, non functional requirements say how well; always make NFRs measurable.</li>
+    <li>Memorize the latency anchors and think in ratios. RAM beats network beats disk.</li>
+    <li>Estimate with 10<sup>5</sup> seconds per day, design for peak, and always end with a decision.</li>
+    <li>Each extra nine of availability cuts downtime by 10x and costs a lot more redundancy.</li>
+  </ul>
+
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"Check your practice answers",
+ "inputs":[
+  {"id":"ev","label":"Requests or writes per day","min":100000,"max":10000000000,"log":true,"value":200000000,"format":"num"},
+  {"id":"size","label":"Bytes stored per write","min":100,"max":10000000,"log":true,"value":1000,"format":"bytes"},
+  {"id":"rep","label":"Replicas","min":1,"max":5,"step":1,"value":3,"format":"num","unit":"copies"},
+  {"id":"peak","label":"Peak factor","min":1,"max":5,"step":0.5,"value":3,"format":"num","unit":"x"},
+  {"id":"n","label":"Availability in nines","min":2,"max":6,"step":0.01,"value":3.30103,"format":"fixed2"}
+ ],
+ "outputs":[
+  {"label":"Average QPS","expr":"ev/1e5","format":"num","note":"'per day divided by 10^5 seconds'"},
+  {"label":"Peak QPS","expr":"ev/1e5*peak","format":"num","tone":"amber","note":"'plan capacity for this'"},
+  {"label":"Storage per year","expr":"ev*size*365*rep","format":"bytes","tone":"blue","note":"'with '+rep+' copies'"},
+  {"label":"Availability","expr":"(100-100*pow(10,-n)).toFixed(5).replace(/0+$/,'').replace(/\\.$/,'')+'%'","format":"raw"},
+  {"label":"Downtime per year","expr":"pow(10,-n)*365*86400","format":"time","tone":"red"},
+  {"label":"Downtime per month","expr":"pow(10,-n)*365*86400/12","format":"time","tone":"red"}
+ ],
+ "presets":[
+  {"label":"Question 3 · 10 M DAU × 20 requests","values":{"ev":200000000,"peak":3}},
+  {"label":"Question 4 · 1 M photos of 500 KB","values":{"ev":1000000,"size":500000,"rep":3}},
+  {"label":"Question 5 · 99.95% availability","values":{"n":3.30103}}
+ ],
+ "caption":"Work each question on paper first, then press its preset and compare. Question 3 should land near 2,000 average and 6,000 peak QPS, question 4 near 550 TB a year, question 5 near 4.4 hours a year."}
+</script></div>
+
+  <details class="qa"><summary>What is the difference between HLD and LLD? Give an example of each for a chat app.</summary><div class="ans"><p>HLD decides the big boxes and their connections: clients connect over WebSockets through a load balancer to chat servers, messages go through a queue to a storage service on Cassandra, a notification service sends push alerts. LLD designs the inside of one box: the <code>Message</code>, <code>Conversation</code> and <code>User</code> classes, a <code>MessageRepository</code> interface, the Observer pattern for delivery receipts, and so on.</p></div></details>
+
+  <details class="qa"><summary>List the functional and non functional requirements for a URL shortener.</summary><div class="ans"><p>Functional: create a short URL for a long URL, redirect a short URL to the original, optional custom alias and expiry, optional click analytics. Non functional: very low redirect latency (say p99 under 50 ms), high availability for redirects (reads matter more than writes), short codes must be unique and not guessable in sequence, durability of mappings, and it should scale to billions of links. Note it's extremely read heavy, maybe 100 reads per write.</p></div></details>
+
+  <details class="qa"><summary>A service has 10 million DAU, each making 20 requests per day. What is the average and peak QPS?</summary><div class="ans"><p>Total = 2 × 10<sup>8</sup> requests per day. Divide by 10<sup>5</sup> seconds per day to get about 2,000 QPS on average. With a peak factor of 3, plan for roughly 6,000 QPS. That's a few app servers behind a load balancer, not a giant fleet.</p></div></details>
+
+  <details class="qa"><summary>Estimate one year of storage for 1 million new photos per day, each 500 KB, stored with 3 replicas.</summary><div class="ans"><p>Per day: 10<sup>6</sup> × 500 KB = 500 GB. Per year: 500 GB × 365 ≈ 180 TB. With three replicas about 550 TB. Conclusion: use an object store like S3 rather than a database, and consider cheaper storage tiers for older photos.</p></div></details>
+
+  <details class="qa"><summary>How much downtime per year does 99.95% availability allow?</summary><div class="ans"><p>0.05% of a year: 0.0005 × 8,760 hours ≈ 4.4 hours per year, or roughly 22 minutes per month.</p></div></details>
+
+  <details class="qa"><summary>Why is iterating an array often much faster than iterating a linked list of the same length?</summary><div class="ans"><p>Arrays are contiguous, so each 64 byte cache line brought into L1 contains many upcoming elements, and the hardware prefetcher can predict the next access. Linked list nodes are scattered, so each hop may miss the cache and cost a ~100 ns RAM access instead of ~1 ns.</p></div></details>
+
+  <details class="qa"><summary>Is it faster to read 1 MB from local spinning disk or from another server's RAM in the same data center?</summary><div class="ans"><p>From the other server's RAM: roughly a 0.5 ms round trip plus about 1 to 10 ms to transfer 1 MB depending on link speed, compared with a 10 ms seek plus 20 to 30 ms read on a spinning disk. This is the whole reason distributed caches exist.</p></div></details>
+
+  <details class="qa"><summary>Your interviewer says "make it fast and scalable". How do you respond?</summary><div class="ans"><p>Turn the adjectives into numbers by asking questions: How many daily users and requests? What is the acceptable p99 latency for the core action? What growth do we expect over the next year or two? Then write those down as NFRs and refer back to them while designing.</p></div></details>
+
+  <details class="qa"><summary>Can a system be highly available but unreliable? Give an example.</summary><div class="ans"><p>Yes. A service that always responds within 50 ms but returns stale or wrong data 5% of the time, or returns errors quickly, is available but unreliable. A payment API that is always up but occasionally double charges is a frightening example.</p></div></details>
+
+  <details class="qa"><summary>Why does Spark usually outperform MapReduce for iterative jobs?</summary><div class="ans"><p>MapReduce writes intermediate output to disk after every map and reduce stage. Spark keeps intermediate datasets (RDDs or DataFrames) in memory and only spills when it must, removing most disk I/O from the loop.</p></div></details>
+</section>
+
+</main>
+</div>
+<script>
+(function () {
+  if (!window.SDViz) return;
+  var V = window.SDViz;
+  function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function onFirstView(el, fn) {
+    if (!("IntersectionObserver" in window)) { fn(); return null; }
+    var done = false;
+    var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting && !done) { done = true; io.disconnect(); fn(); } }); }, { threshold: 0.3 });
+    io.observe(el);
+    return io;
+  }
+
+  /* ---------- HLD to LLD zoom ---------- */
+  V.register("hldzoom", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var sc = api.h("div", "vz-scen", root);
+    var bH = api.h("button", "vz-chip on", sc, "HLD · the city map");
+    var bL = api.h("button", "vz-chip", sc, "LLD · inside Message Service");
+    var stage = api.h("div", "vz-stage", root);
+    var svg = api.s("svg", { viewBox: "0 0 680 330", role: "img", "aria-label": "Zoom from high level design into low level design" }, stage);
+    var mid = "hz" + Math.floor(Math.random() * 1e6);
+    var defs = api.s("defs", null, svg);
+    var m1 = api.s("marker", { id: mid, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, markerUnits: "userSpaceOnUse", orient: "auto" }, defs);
+    api.s("path", { d: "M0,0 L10,5 L0,10 z", style: "fill:var(--muted)" }, m1);
+    var m2 = api.s("marker", { id: mid + "t", viewBox: "0 0 12 12", refX: 11, refY: 6, markerWidth: 12, markerHeight: 12, markerUnits: "userSpaceOnUse", orient: "auto" }, defs);
+    api.s("path", { d: "M1,1 L11,6 L1,11 z", style: "fill:var(--paper);stroke:var(--muted);stroke-width:1.5" }, m2);
+    var gH = api.s("g", null, svg), gL = api.s("g", null, svg);
+    var cap = api.h("div", "vz-caption", root);
+    var HCAP = "This is the <b>HLD</b>: boxes, infrastructure and arrows. Click any box to hear its job, or click <b>Message Service</b> to zoom inside it.";
+    var LCAP = "Now we are <b>inside one box</b>. This is LLD: classes, interfaces and patterns. Click a class to see why it exists.";
+    cap.innerHTML = HCAP;
+    function line(p, x1, y1, x2, y2, dashed, label, tri, lx, ly) {
+      var l = api.s("line", { x1: x1, y1: y1, x2: x2, y2: y2, "class": dashed ? "vz-edge vz-dashed" : "vz-edge", "marker-end": "url(#" + (tri ? mid + "t" : mid) + ")" }, p);
+      if (label) api.text(p, (x1 + x2) / 2 + (lx || 0), (y1 + y2) / 2 + (ly || 0), label, { "class": "vz-elabel" });
+      return l;
+    }
+    function box(p, n) {
+      var g = api.s("g", { "class": "vz-node", transform: "translate(" + n.x + "," + n.y + ")", style: "cursor:pointer" }, p);
+      api.applyTone(g, n.tone);
+      api.s("rect", { x: -n.w / 2, y: -n.h / 2, width: n.w, height: n.h, rx: 9, "class": "vz-body" }, g);
+      api.text(g, 0, n.sub ? -8 : 0, n.label, { "class": "vz-label" });
+      if (n.sub) api.text(g, 0, 10, n.sub, { "class": "vz-sub" });
+      g.addEventListener("click", function () { if (n.zoom) setMode("L"); else cap.innerHTML = n.info; });
+      return g;
+    }
+    function clip(a, b) {
+      var dx = b.x - a.x, dy = b.y - a.y;
+      var t = Math.min(dx ? (a.w / 2 + 3) / Math.abs(dx) : 1e9, dy ? (a.h / 2 + 3) / Math.abs(dy) : 1e9);
+      return { x: a.x + dx * t, y: a.y + dy * t };
+    }
+    var N = {
+      c: { x: 60, y: 165, w: 90, h: 54, label: "Clients", sub: "phone, web", tone: "blue", info: "<b>Clients</b>: the Messenger apps on phones and browsers. HLD only cares that they hold a WebSocket open." },
+      lb: { x: 185, y: 165, w: 120, h: 54, label: "Load balancer", sub: "spreads traffic", tone: "muted", info: "<b>Load balancer</b>: spreads connections across many Message Service machines, and skips the unhealthy ones." },
+      ms: { x: 345, y: 165, w: 140, h: 54, label: "Message Service", sub: "click to zoom", tone: "brand", zoom: true },
+      q: { x: 480, y: 80, w: 100, h: 54, label: "Queue", sub: "Kafka", tone: "amber", info: "<b>Queue</b>: the message service drops an event here and moves on, so a slow notifier never blocks chatting." },
+      nt: { x: 610, y: 80, w: 100, h: 54, label: "Notifier", sub: "push alerts", tone: "green", info: "<b>Notifier</b>: reads events from the queue and sends push notifications to offline users." },
+      db: { x: 480, y: 255, w: 130, h: 54, label: "Message store", sub: "Cassandra", tone: "amber", info: "<b>Message store</b>: a write heavy, horizontally scalable database that keeps chat history." }
+    };
+    [["c", "lb", "WebSocket"], ["lb", "ms", ""], ["ms", "q", "event"], ["q", "nt", ""], ["ms", "db", "store"]].forEach(function (e) {
+      var a = N[e[0]], b = N[e[1]], p1 = clip(a, b), p2 = clip(b, a);
+      line(gH, p1.x, p1.y, p2.x, p2.y, false, e[2], false, 0, -10);
+    });
+    var msBox = null;
+    Object.keys(N).forEach(function (k) { var g = box(gH, N[k]); if (k === "ms") msBox = g; });
+    msBox.classList.add("vz-hl");
+
+    function cls(p, x, y, w, name, stereo, rows, tone, info) {
+      var g = api.s("g", { "class": "vz-node", style: "cursor:pointer" }, p);
+      api.applyTone(g, tone);
+      var hh = stereo ? 38 : 26, H = hh + rows.length * 16 + 6;
+      api.s("rect", { x: x, y: y, width: w, height: H, rx: 6, "class": "vz-body" }, g);
+      api.s("line", { x1: x, x2: x + w, y1: y + hh, y2: y + hh, style: "stroke:var(--s);stroke-width:1.5" }, g);
+      if (stereo) api.text(g, x + w / 2, y + 12, "«interface»", { "class": "vz-sub" });
+      api.text(g, x + w / 2, y + hh - 12, name, { "class": "vz-label" });
+      rows.forEach(function (r, i) { api.text(g, x + 10, y + hh + 11 + i * 16, r, { "class": "vz-sub", "text-anchor": "start", style: "font-family:var(--mono)" }); });
+      g.addEventListener("click", function () { cap.innerHTML = info; });
+    }
+    line(gL, 250, 52, 193, 52, false, "creates", false, 0, -9);
+    line(gL, 105, 170, 105, 119, false, "has many", false, 36, 0);
+    line(gL, 340, 84, 340, 137, false, "uses", false, 20, 0);
+    line(gL, 340, 255, 340, 218, true, "implements", true, 42, 0);
+    line(gL, 430, 50, 487, 50, false, "notifies", false, 0, -9);
+    line(gL, 580, 140, 580, 82, true, "implements", true, 42, 0);
+    cls(gL, 20, 20, 170, "Message", false, ["id: UUID", "senderId", "body: String", "sentAt: Time"], "blue", "<b>Message</b>: a plain data class. Immutable once created, which makes it safe to pass between threads.");
+    cls(gL, 20, 170, 170, "Conversation", false, ["id", "members: List<User>", "addMessage(m)"], "blue", "<b>Conversation</b>: owns its members and the rule for adding a message (for example, only members may post).");
+    cls(gL, 250, 20, 180, "MessageService", false, ["send(msg)", "history(convId)"], "brand", "<b>MessageService</b>: the box we zoomed into. It coordinates the work but delegates storage and notifications, following single responsibility.");
+    cls(gL, 250, 140, 180, "MessageRepository", true, ["save(m)", "findByConv(id)"], "amber", "<b>MessageRepository</b> is an interface. The service depends on this abstraction, not on Cassandra: that is <b>dependency inversion</b>, the D in SOLID.");
+    cls(gL, 250, 255, 180, "CassandraRepo", false, ["save(m)"], "amber", "<b>CassandraRepo</b>: one concrete implementation. Swap it for a MySQL one, or a fake in tests, without touching MessageService.");
+    cls(gL, 490, 20, 170, "DeliveryObserver", true, ["onDelivered(m)"], "green", "<b>DeliveryObserver</b>: the <b>Observer pattern</b>. The service announces \"delivered\" and any number of listeners react.");
+    cls(gL, 490, 140, 170, "PushNotifier", false, ["onDelivered(m)"], "green", "<b>PushNotifier</b>: one observer. Adding read receipts later means adding another observer, not editing the service (open closed principle).");
+    api.text(gL, 575, 225, "Observer pattern:", { "class": "vz-elabel" });
+    api.text(gL, 575, 241, "add listeners freely", { "class": "vz-elabel" });
+    api.text(gL, 575, 275, "SOLID: depend on the", { "class": "vz-elabel" });
+    api.text(gL, 575, 291, "interface, not Cassandra", { "class": "vz-elabel" });
+
+    var mode = "H", anim = null;
+    function apply(z) {
+      var s1 = 1 + 3 * z;
+      gH.setAttribute("transform", "translate(345,165) scale(" + s1 + ") translate(-345,-165)");
+      gH.style.opacity = String(1 - z);
+      gH.style.display = z >= 1 ? "none" : "";
+      var s2 = 0.25 + 0.75 * z;
+      gL.setAttribute("transform", "translate(345,165) scale(" + s2 + ") translate(-345,-165)");
+      gL.style.opacity = String(z);
+      gL.style.display = z <= 0 ? "none" : "";
+    }
+    function setMode(m) {
+      if (m === mode) return;
+      mode = m;
+      bH.classList.toggle("on", m === "H"); bL.classList.toggle("on", m === "L");
+      cap.innerHTML = m === "H" ? HCAP : LCAP;
+      if (anim) anim.cancel();
+      var from = m === "L" ? 0 : 1, to = m === "L" ? 1 : 0;
+      anim = api.animate(800, function (t) { apply(from + (to - from) * t); }, function () { apply(to); });
+    }
+    bH.onclick = function () { setMode("H"); };
+    bL.onclick = function () { setMode("L"); };
+    apply(0);
+    return { destroy: function () { if (anim) anim.cancel(); } };
+  });
+
+  /* ---------- Functional vs non functional sorter ---------- */
+  V.register("reqsort", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var ITEMS = [
+      { t: "User can send a message to a friend", f: true, why: "It is a feature the user explicitly asks for, phrased as \"user can\"." },
+      { t: "Messages are delivered in under 200 ms at p99", f: false, why: "That is a <b>latency</b> target: it says how fast, not what." },
+      { t: "User can see old messages in a chat", f: true, why: "Viewing history is a feature the customer would list." },
+      { t: "The service is up 99.99% of the time", f: false, why: "That is <b>availability</b>, measured in nines." },
+      { t: "Once the server says \"sent\", the message is never lost", f: false, why: "That is <b>durability</b> and reliability. Nobody says it out loud, everyone expects it." },
+      { t: "User can create a group with up to 100 people", f: true, why: "Group chat is a feature. The 100 is a product limit, not a quality target." },
+      { t: "Only members of a chat can read its messages", f: false, why: "That is <b>security</b>: a quality the whole system must uphold, not a button the user presses." },
+      { t: "User gets a notification when a new message arrives", f: true, why: "Notifications are something the system does for the user." },
+      { t: "Handles 10x more users by adding servers, not rewriting", f: false, why: "That is <b>scalability</b>, stated in a measurable way." },
+      { t: "The app should be fast", f: false, why: "It is non functional, but too vague to design against. Rewrite it as a number, like \"feed loads in under 500 ms at p99\"." },
+      { t: "User can search their chat history", f: true, why: "Search is a feature with a clear \"user can\" shape." },
+      { t: "Everyone in a group sees messages in the same order", f: false, why: "That is <b>consistency</b>: how correct and in sync the data looks to every reader." }
+    ];
+    var wrap = api.h("div", "", root); wrap.style.padding = "12px 14px";
+    var top = api.h("div", "", wrap);
+    top.style.cssText = "display:flex;justify-content:space-between;font-size:13px;color:var(--muted);font-weight:700;margin-bottom:8px";
+    var prog = api.h("span", "", top), score = api.h("span", "", top);
+    var card = api.h("div", "", wrap);
+    var CARD_T = "transform .35s ease,opacity .35s ease";
+    card.style.cssText = "border:2px solid var(--brand);background:var(--brand-soft);color:var(--brand-ink);border-radius:12px;padding:16px;font-size:17px;font-weight:700;text-align:center;min-height:60px;display:flex;align-items:center;justify-content:center;transition:" + CARD_T;
+    var btns = api.h("div", "", wrap);
+    btns.style.cssText = "display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px 0";
+    var bF = api.h("button", "vz-btn", btns, "⬅ Functional: what it does");
+    var bN = api.h("button", "vz-btn", btns, "Non functional: how well ➡");
+    var bR = api.h("button", "vz-btn", btns, "↺ Shuffle and restart");
+    bF.style.cssText = "border-color:var(--green);color:var(--green)";
+    bN.style.cssText = "border-color:var(--blue);color:var(--blue)";
+    var bins = api.h("div", "", wrap);
+    bins.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:10px";
+    function bin(title, tv, sv) {
+      var b = api.h("div", "", bins);
+      b.style.cssText = "border:1px dashed " + tv + ";background:" + sv + ";border-radius:10px;padding:8px;min-height:80px";
+      var hd = api.h("div", "", b, title);
+      hd.style.cssText = "font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:" + tv + ";margin-bottom:6px";
+      var l = api.h("div", "", b); l.style.cssText = "display:flex;flex-direction:column;gap:4px";
+      return l;
+    }
+    var lF = bin("Functional · what", "var(--green)", "var(--green-soft)");
+    var lN = bin("Non functional · how well", "var(--blue)", "var(--blue-soft)");
+    var cap = api.h("div", "vz-caption", root, "For each statement decide: is it a <b>feature</b> (functional) or a <b>quality</b> (non functional)? The explanation appears here after every pick.");
+    var order = [], i = 0, right = 0, busy = false, timers = [];
+    function shuffle(a) { for (var k = a.length - 1; k > 0; k--) { var j = Math.floor(Math.random() * (k + 1)); var t = a[k]; a[k] = a[j]; a[j] = t; } return a; }
+    function show() {
+      prog.textContent = "Statement " + (i + 1) + " of " + order.length;
+      score.textContent = right + " correct so far";
+      card.style.transition = "none"; card.style.transform = "translateY(12px)"; card.style.opacity = "0";
+      card.textContent = "“" + order[i].t + "”";
+      void card.offsetWidth;
+      card.style.transition = CARD_T; card.style.transform = "none"; card.style.opacity = "1";
+    }
+    function start() {
+      timers.forEach(clearTimeout); timers = [];
+      order = shuffle(ITEMS.slice()); i = 0; right = 0; busy = false;
+      lF.innerHTML = ""; lN.innerHTML = "";
+      bF.disabled = bN.disabled = false;
+      show();
+    }
+    function answer(isF) {
+      if (busy || i >= order.length) return;
+      busy = true;
+      var it = order[i], ok = it.f === isF;
+      if (ok) right++;
+      cap.innerHTML = (ok ? "<b style=\"color:var(--green)\">✓ Right.</b> " : "<b style=\"color:var(--red)\">✕ Not quite.</b> ") + "It is <b>" + (it.f ? "functional" : "non functional") + "</b>. " + it.why;
+      card.style.transform = "translateX(" + (it.f ? -90 : 90) + "px) scale(.9)"; card.style.opacity = "0";
+      var chip = api.h("div", "", it.f ? lF : lN, (ok ? "✓ " : "✕ ") + esc(it.t));
+      chip.style.cssText = "font-size:13px;padding:4px 8px;border-radius:7px;background:var(--paper);border:1px solid " + (ok ? "var(--line)" : "var(--red)") + ";color:var(--ink);opacity:0;transform:translateY(-6px);transition:opacity .3s,transform .3s";
+      timers.push(setTimeout(function () { chip.style.opacity = "1"; chip.style.transform = "none"; }, 30));
+      timers.push(setTimeout(function () {
+        busy = false; i++;
+        score.textContent = right + " correct so far";
+        if (i < order.length) show(); else finish();
+      }, api.reduceMotion ? 0 : 420));
+    }
+    function finish() {
+      prog.textContent = "All sorted";
+      score.textContent = right + " of " + order.length + " correct";
+      bF.disabled = bN.disabled = true;
+      card.style.transition = "none"; card.style.transform = "none"; card.style.opacity = "1";
+      card.textContent = right === order.length ? "Perfect sort. You think like a requirements writer." : "You got " + right + " of " + order.length + ". Press Shuffle to try again.";
+    }
+    bF.onclick = function () { answer(true); };
+    bN.onclick = function () { answer(false); };
+    bR.onclick = start;
+    start();
+    return { destroy: function () { timers.forEach(clearTimeout); } };
+  });
+
+  /* ---------- Units: text to bytes, data ladder, time ladder ---------- */
+  V.register("unitladder", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var sc = api.h("div", "vz-scen", root);
+    var body = api.h("div", "", root); body.style.padding = "12px 14px";
+    var cap = api.h("div", "vz-caption", root);
+    var modes = [["text", "Text to bytes"], ["data", "Data ladder"], ["time", "Time ladder"]];
+    var chips = modes.map(function (m, k) {
+      var b = api.h("button", "vz-chip" + (k === 0 ? " on" : ""), sc, m[1]);
+      b.onclick = function () { chips.forEach(function (c) { c.classList.remove("on"); }); b.classList.add("on"); render(m[0]); };
+      return b;
+    });
+    function render(m) { body.innerHTML = ""; if (m === "text") textMode(); else if (m === "data") dataMode(); else timeMode(); }
+    function utf8len(cp) { return cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4; }
+    function textMode() {
+      var inp = api.h("input", "", body);
+      inp.type = "text"; inp.maxLength = 40; inp.value = "Hi A 👋 नम";
+      inp.setAttribute("aria-label", "Type some text");
+      inp.style.cssText = "width:100%;box-sizing:border-box;font:600 16px var(--sans);padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)";
+      var tiles = api.h("div", "", body); tiles.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:10px";
+      var tot = api.h("div", "", body); tot.style.cssText = "margin-top:10px;font-family:var(--mono);font-size:14px;color:var(--brand-ink);font-weight:700";
+      var TN = ["", "green", "blue", "amber", "red"];
+      function upd() {
+        tiles.innerHTML = "";
+        var chars = Array.from(inp.value), bytes = 0;
+        chars.forEach(function (ch, k) {
+          var cp = ch.codePointAt(0), n = utf8len(cp);
+          bytes += n;
+          var t = api.h("div", "", tiles);
+          var d = Math.min(k, 20) * 35;
+          t.style.cssText = "min-width:58px;border:2px solid var(--s);background:var(--f);color:var(--t);border-radius:9px;padding:5px 6px;text-align:center;opacity:0;transform:translateY(8px);transition:opacity .3s " + d + "ms,transform .3s " + d + "ms";
+          api.applyTone(t, TN[n]);
+          t.innerHTML = "<div style=\"font-size:20px;font-weight:700;line-height:1.3\">" + (ch === " " ? "␣" : esc(ch)) + "</div>" +
+            "<div style=\"font:11px var(--mono)\">" + (cp < 128 ? cp : "U+" + cp.toString(16).toUpperCase()) + "</div>" +
+            (cp < 128 ? "<div style=\"font:10px var(--mono);opacity:.8\">" + ("0000000" + cp.toString(2)).slice(-8) + "</div>" : "") +
+            "<div style=\"font-size:11px;font-weight:700\">" + n + (n === 1 ? " byte" : " bytes") + "</div>";
+          setTimeout(function () { t.style.opacity = "1"; t.style.transform = "none"; }, 20);
+        });
+        tot.textContent = chars.length + " characters · " + bytes + " bytes · " + bytes * 8 + " bits";
+      }
+      inp.oninput = upd; upd();
+      cap.innerHTML = "Type anything. Plain English letters are ASCII, so each costs <b>1 byte</b> (8 bits) and <code>A</code> is stored as 65. Emojis and scripts like Hindi need <b>2 to 4 bytes</b> each in UTF8. Colours show the byte count.";
+    }
+    function nice(v) {
+      if (v >= 1e6) { var e = Math.floor(Math.log10(v) + 1e-9); return (v / Math.pow(10, e)).toFixed(1) + " × 10<sup>" + e + "</sup>"; }
+      if (v >= 100) return Math.round(v).toLocaleString();
+      if (v >= 1) return String(+v.toPrecision(3));
+      if (v >= 0.001) return String(+v.toPrecision(2));
+      return "less than 0.001";
+    }
+    function ladder(cfg) {
+      var pw = api.h("div", "", body); pw.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px";
+      var row = api.h("label", "vz-in", body);
+      api.h("span", "vz-in-l", row, cfg.label);
+      var r = api.h("input", null, row); r.type = "range"; r.min = cfg.min; r.max = cfg.max; r.step = 1; r.value = cfg.start;
+      var out = api.h("output", "vz-in-v", row);
+      var track = api.h("div", "", body);
+      track.style.cssText = "position:relative;height:30px;margin:12px 14px 4px;border-bottom:2px solid var(--line)";
+      cfg.rungs.forEach(function (u, k) {
+        var tk = api.h("div", "", track, u[0]);
+        tk.style.cssText = "position:absolute;bottom:4px;left:" + ((cfg.pos(k) - cfg.min) / (cfg.max - cfg.min) * 100) + "%;transform:translateX(-50%);font:700 12px var(--mono);color:var(--muted)";
+      });
+      var mark = api.h("div", "", track);
+      mark.style.cssText = "position:absolute;bottom:-8px;width:14px;height:14px;border-radius:50%;background:var(--brand);transform:translateX(-50%);transition:left .4s cubic-bezier(.2,.8,.2,1);box-shadow:0 0 0 4px var(--brand-soft)";
+      var tbl = api.h("div", "", body); tbl.style.cssText = "display:grid;gap:5px;margin-top:14px";
+      var rows = cfg.rungs.map(function (u) {
+        var d = api.h("div", "", tbl);
+        d.style.cssText = "display:grid;grid-template-columns:50px 130px 1fr;gap:10px;align-items:center;padding:5px 10px;border-radius:8px;border:1px solid var(--line);font-size:14px;transition:background .3s,border-color .3s";
+        api.h("b", "", d, u[0]);
+        var rel = api.h("span", "", d, u[1]); rel.style.cssText = "color:var(--muted);font-size:12px";
+        var v = api.h("span", "", d); v.style.fontFamily = "var(--mono)";
+        return { d: d, v: v };
+      });
+      function upd() {
+        var x = +r.value, val = cfg.toValue(x), best = cfg.best(val);
+        out.innerHTML = nice(val / cfg.unitVal(best)) + " " + cfg.rungs[best][0];
+        mark.style.left = ((x - cfg.min) / (cfg.max - cfg.min) * 100) + "%";
+        rows.forEach(function (rw, k) {
+          rw.v.innerHTML = nice(val / cfg.unitVal(k)) + " " + cfg.rungs[k][0];
+          var on = k === best;
+          rw.d.style.background = on ? "var(--brand-soft)" : "var(--paper)";
+          rw.d.style.borderColor = on ? "var(--brand)" : "var(--line)";
+        });
+        cap.innerHTML = cfg.caption(val, best, nice(val / cfg.unitVal(best)) + " " + cfg.rungs[best][0]);
+      }
+      r.oninput = upd;
+      (cfg.presets || []).forEach(function (p) {
+        var b = api.h("button", "vz-chip", pw, p[0]);
+        b.onclick = function () { r.value = p[1]; upd(); };
+      });
+      upd();
+    }
+    function dataMode() {
+      var FEEL = ["a few characters of text", "a short text message with metadata", "a compressed photo", "an hour of SD video", "a large laptop disk", "a big company's data lake"];
+      ladder({
+        label: "Amount of data", min: 0, max: 150, start: 30,
+        rungs: [["B", "1 byte"], ["KB", "10<sup>3</sup> bytes"], ["MB", "10<sup>6</sup> bytes"], ["GB", "10<sup>9</sup> bytes"], ["TB", "10<sup>12</sup> bytes"], ["PB", "10<sup>15</sup> bytes"]],
+        pos: function (k) { return 30 * k; },
+        toValue: function (x) { return Math.pow(10, x / 10); },
+        unitVal: function (k) { return Math.pow(10, 3 * k); },
+        best: function (v) { return Math.max(0, Math.min(5, Math.floor(Math.log10(v) / 3 + 1e-9))); },
+        presets: [["A text message", 30], ["A photo", 63], ["An hour of SD video", 90], ["100 M posts × 1 KB", 110], ["A year of feed posts, 3 copies", 140]],
+        caption: function (v, b, s) { return "<b>" + s + "</b> is roughly " + FEEL[b] + ". Each rung of the ladder is <b>1000 times</b> bigger than the one below, so moving up a unit just shifts the decimal point three places."; }
+      });
+    }
+    function timeMode() {
+      var ANCH = [[1e-9, "an L1 cache reference"], [7e-9, "an L2 cache reference"], [1e-7, "a RAM reference"], [1e-5, "sending 1 KB over a 1 Gbps link"], [1.5e-4, "an SSD random read"], [5e-4, "a round trip inside a data center"], [1e-2, "a hard disk seek"], [1.5e-1, "a round trip between continents"], [1, "a page load that makes users leave"]];
+      function human(sec) {
+        if (sec < 60) return (+sec.toPrecision(2)) + " seconds";
+        if (sec < 3600) return (+(sec / 60).toPrecision(2)) + " minutes";
+        if (sec < 86400) return (+(sec / 3600).toPrecision(2)) + " hours";
+        if (sec < 86400 * 365) return (+(sec / 86400).toPrecision(2)) + " days";
+        return (+(sec / 86400 / 365).toPrecision(2)) + " years";
+      }
+      ladder({
+        label: "Duration", min: 0, max: 100, start: 20,
+        rungs: [["ns", "10<sup>9</sup> in a second"], ["µs", "10<sup>6</sup> in a second"], ["ms", "10<sup>3</sup> in a second"], ["s", "1 second"]],
+        pos: function (k) { return 30 * k; },
+        toValue: function (x) { return Math.pow(10, x / 10 - 9); },
+        unitVal: function (k) { return Math.pow(10, 3 * k - 9); },
+        best: function (v) { return Math.max(0, Math.min(3, Math.floor((Math.log10(v) + 9) / 3 + 1e-9))); },
+        presets: [["L1 cache", 0], ["RAM", 20], ["SSD read", 50], ["Data center round trip", 57], ["Disk seek", 70], ["Cross continent", 82]],
+        caption: function (v, b, s) {
+          var best = ANCH[0], bd = 1e9;
+          ANCH.forEach(function (a) { var d = Math.abs(Math.log10(a[0]) - Math.log10(v)); if (d < bd) { bd = d; best = a; } });
+          return "<b>" + s + "</b> is about as long as " + best[1] + ". If 1 ns were stretched to 1 second, this would take <b>" + human(v * 1e9) + "</b>.";
+        }
+      });
+    }
+    render("text");
+    return { destroy: function () {} };
+  });
+
+  /* ---------- 1 MB read race ---------- */
+  V.register("iorace", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var SC = [
+      { label: "Your notes' numbers", lanes: [[0.25, "sequential read from local memory"], [10, "0.5 ms round trip plus about 8 ms on a 1 Gbps link"], [30, "spinning disk: 10 ms seek plus about 20 ms read"]] },
+      { label: "Modern server", lanes: [[0.02, "tens of GB per second of memory bandwidth"], [1.3, "0.5 ms round trip plus 0.8 ms on a 10 Gbps link"], [0.5, "NVMe SSD, no moving parts"]] },
+      { label: "Spinning disk, fast network", lanes: [[0.25, "sequential read from local memory"], [1.3, "0.5 ms round trip plus 0.8 ms on a 10 Gbps link"], [30, "spinning disk: 10 ms seek plus about 20 ms read"]] }
+    ];
+    var NAMES = ["Local RAM", "Another server's RAM", "Local disk"], TONES = ["green", "blue", "red"];
+    var sc = api.h("div", "vz-scen", root);
+    var cur = 0;
+    var chips = SC.map(function (s, k) {
+      var b = api.h("button", "vz-chip" + (k === 0 ? " on" : ""), sc, s.label);
+      b.onclick = function () { chips.forEach(function (c) { c.classList.remove("on"); }); b.classList.add("on"); cur = k; race(); };
+      return b;
+    });
+    var box = api.h("div", "", root); box.style.cssText = "padding:12px 14px;display:grid;gap:12px";
+    var lanes = NAMES.map(function (nm, k) {
+      var row = api.h("div", "", box);
+      row.style.cssText = "display:grid;grid-template-columns:minmax(150px,1fr) 3fr minmax(110px,.8fr);gap:10px;align-items:center";
+      var lab = api.h("div", "", row, "<b>" + nm + "</b>");
+      var sub = api.h("div", "", lab); sub.style.cssText = "font-size:12px;color:var(--muted)";
+      var tr = api.h("div", "", row); tr.style.cssText = "position:relative;height:22px;background:var(--code);border-radius:6px;overflow:hidden";
+      var f = api.h("div", "", tr); f.style.cssText = "height:100%;width:0;background:var(--s);border-radius:6px";
+      api.applyTone(f, TONES[k]);
+      var t = api.h("div", "", row); t.style.cssText = "font-family:var(--mono);font-size:13px;text-align:right";
+      return { sub: sub, f: f, t: t };
+    });
+    var ctl = api.h("div", "vz-controls", root);
+    var go = api.h("button", "vz-btn vz-primary", ctl, "▶ Race again");
+    var clock = api.h("span", "", ctl); clock.style.cssText = "font-family:var(--mono);font-size:13px;color:var(--muted);margin-left:6px";
+    var cap = api.h("div", "vz-caption", root, "Three ways to read the same 1 MB. Time is slowed down so the slowest lane takes 3 seconds; everything is to scale.");
+    function fms(ms) { return ms < 1 ? Math.round(ms * 1000) + " µs" : (ms < 10 ? ms.toFixed(1) : Math.round(ms)) + " ms"; }
+    var raf = null, fb = null, fin = true;
+    function stop() { fin = true; if (raf) cancelAnimationFrame(raf); clearTimeout(fb); }
+    function race() {
+      stop(); fin = false;
+      var s = SC[cur], times = s.lanes.map(function (l) { return l[0]; });
+      var mx = Math.max.apply(null, times);
+      var rank = times.slice().sort(function (a, b) { return a - b; });
+      var PL = ["1st", "2nd", "3rd"];
+      lanes.forEach(function (L, k) { L.sub.textContent = s.lanes[k][1]; L.f.style.width = "0"; L.t.textContent = "…"; L.done = false; });
+      var D = api.reduceMotion ? 0 : 3000, t0 = Date.now();
+      function draw(sim) {
+        clock.textContent = "simulated time: " + fms(sim);
+        lanes.forEach(function (L, k) {
+          var need = times[k], p = Math.min(1, sim / need);
+          L.f.style.width = (p * 100) + "%";
+          if (p >= 1 && !L.done) { L.done = true; L.t.textContent = PL[rank.indexOf(need)] + " · " + fms(need); }
+        });
+      }
+      function end() {
+        if (fin) return;
+        draw(mx); stop();
+        var ram = times[0], net = times[1], disk = times[2];
+        var msg = "Local RAM won, about <b>" + Math.round(mx / ram) + " times</b> faster than the slowest lane. ";
+        if (disk > net) msg += "And notice: reading <b>another machine's RAM</b> over the network beat your <b>own disk</b> by about " + (disk / net).toFixed(1) + " times. That is exactly why Redis and Memcached exist.";
+        else msg += "With NVMe the local disk now beats the network hop, yet RAM is still about <b>" + Math.round(disk / ram) + " times</b> faster than the disk. Keep the hot path in memory.";
+        cap.innerHTML = msg;
+      }
+      function loop() {
+        if (fin) return;
+        var sim = D ? Math.min(mx, (Date.now() - t0) / D * mx) : mx;
+        draw(sim);
+        if (sim >= mx) end(); else raf = requestAnimationFrame(loop);
+      }
+      fb = setTimeout(end, D + 120);
+      raf = requestAnimationFrame(loop);
+    }
+    go.onclick = race;
+    lanes.forEach(function (L, k) { L.sub.textContent = SC[0].lanes[k][1]; });
+    var io = onFirstView(root, race);
+    return { destroy: function () { stop(); if (io) io.disconnect(); } };
+  });
+
+  /* ---------- Availability vs reliability vending machine ---------- */
+  V.register("vending", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var pw = api.h("div", "vz-scen", root);
+    var box = api.h("div", "vz-calc", root);
+    var ins = api.h("div", "vz-inputs", box);
+    function slider(label, val) {
+      var row = api.h("label", "vz-in", ins);
+      api.h("span", "vz-in-l", row, label);
+      var r = api.h("input", null, row); r.type = "range"; r.min = 40; r.max = 100; r.step = 1; r.value = val;
+      var out = api.h("output", "vz-in-v", row, val + "%");
+      r.oninput = function () { out.textContent = r.value + "%"; };
+      return { r: r, set: function (v) { r.value = v; out.textContent = v + "%"; } };
+    }
+    var up = slider("Switched on (uptime)", 100), ok = slider("Right snack when it answers", 60);
+    var grid = api.h("div", "", box);
+    grid.style.cssText = "display:grid;grid-template-columns:repeat(10,1fr);gap:6px;margin:4px 0 12px";
+    var cells = [];
+    for (var k = 0; k < 20; k++) {
+      var c = api.h("div", "", grid);
+      c.style.cssText = "aspect-ratio:1;border-radius:8px;border:2px dashed var(--line);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;transition:transform .25s,background .25s";
+      cells.push(c);
+    }
+    var outs = api.h("div", "vz-outputs", box);
+    function card(label, tone) { var d = api.h("div", "vz-out", outs); api.applyTone(d, tone); api.h("div", "vz-out-l", d, label); var v = api.h("div", "vz-out-v", d, "–".replace("–", "")); var n = api.h("div", "vz-out-n", d); return { v: v, n: n }; }
+    var cA = card("Availability", "blue"), cR = card("Reliability", "green"), cH = card("Happy customers", "brand");
+    var ctl = api.h("div", "vz-controls", root);
+    var go = api.h("button", "vz-btn vz-primary", ctl, "▶ Insert 20 coins");
+    var lg = api.h("span", "", ctl, "✓ right snack · ✕ wrong snack · ○ no response");
+    lg.style.cssText = "font-size:13px;color:var(--muted)";
+    var cap = api.h("div", "vz-caption", root, "Set the two dials, then insert coins. Availability asks \"did it answer?\", reliability asks \"was the answer right?\"");
+    var timers = [];
+    function run() {
+      timers.forEach(clearTimeout); timers = [];
+      var U = +up.r.value, C = +ok.r.value, ans = 0, good = 0, n = 0;
+      cells.forEach(function (c) { c.textContent = ""; c.style.background = "transparent"; c.style.borderStyle = "dashed"; c.style.borderColor = "var(--line)"; c.style.color = "var(--muted)"; c.style.transform = "scale(1)"; });
+      cA.v.textContent = cR.v.textContent = cH.v.textContent = "…"; cA.n.textContent = cR.n.textContent = cH.n.textContent = "";
+      cells.forEach(function (c, k) {
+        timers.push(setTimeout(function () {
+          var on = Math.random() * 100 < U, right = on && Math.random() * 100 < C;
+          n++; if (on) ans++; if (right) good++;
+          c.style.borderStyle = "solid";
+          if (!on) { c.textContent = "○"; c.style.borderColor = "var(--muted)"; c.style.background = "var(--code)"; }
+          else if (right) { c.textContent = "✓"; c.style.borderColor = "var(--green)"; c.style.background = "var(--green-soft)"; c.style.color = "var(--green)"; }
+          else { c.textContent = "✕"; c.style.borderColor = "var(--red)"; c.style.background = "var(--red-soft)"; c.style.color = "var(--red)"; }
+          c.style.transform = "scale(1.12)";
+          timers.push(setTimeout(function () { c.style.transform = "scale(1)"; }, 200));
+          cA.v.textContent = Math.round(ans / n * 100) + "%"; cA.n.textContent = "answered " + ans + " of " + n;
+          cR.v.textContent = ans ? Math.round(good / ans * 100) + "%" : "n/a"; cR.n.textContent = "right in " + good + " of " + ans + " answers";
+          cH.v.textContent = good + " / " + n; cH.n.textContent = "got the snack they paid for";
+          if (n === 20) finish(ans / 20, ans ? good / ans : 0);
+        }, api.reduceMotion ? 0 : k * 140));
+      });
+    }
+    function finish(a, r) {
+      var m;
+      if (a >= 0.9 && r < 0.85) m = "Highly <b>available</b> but not <b>reliable</b>: it almost always answers, yet often with the wrong snack. Like an API that responds in 50 ms with errors or stale data.";
+      else if (a < 0.85 && r >= 0.9) m = "<b>Reliable</b> but less <b>available</b>: whenever it answers it is right, but it is often switched off. Recovering faster (lower MTTR) would raise availability.";
+      else if (a >= 0.9 && r >= 0.9) m = "Both high. It rarely fails (high MTBF) and is almost always on. This is what you design for, and it costs redundancy and testing.";
+      else m = "Neither available nor reliable: often off and often wrong. Nobody wants to depend on this machine.";
+      cap.innerHTML = m;
+    }
+    [["Always on, often wrong", 100, 55], ["Always right, off at night", 67, 100], ["Both high", 100, 98]].forEach(function (p) {
+      var b = api.h("button", "vz-chip", pw, p[0]);
+      b.onclick = function () { Array.prototype.forEach.call(pw.children, function (x) { x.classList.remove("on"); }); b.classList.add("on"); up.set(p[1]); ok.set(p[2]); run(); };
+    });
+    go.onclick = run;
+    var io = onFirstView(root, run);
+    return { destroy: function () { timers.forEach(clearTimeout); if (io) io.disconnect(); } };
+  });
+})();
+</script>
+<script src="assets/app.js"></script>
+</body>
+</html>

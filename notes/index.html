@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>System Design Roadmap · From Basics to Interview Ready</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .wrap{max-width:980px;margin:0 auto;padding:28px 20px 80px}
+  .overall{display:flex;align-items:center;gap:14px;margin:18px 0 6px;font-weight:600}
+  .overall .track{flex:1;height:10px;background:var(--line);border-radius:999px;overflow:hidden}
+  .overall .fill{height:100%;width:0;background:var(--green);transition:width .3s}
+  .stage{margin:34px 0 10px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700}
+</style>
+</head>
+<body data-phase="0">
+<div class="wrap">
+
+<div class="hero">
+  <div class="kicker">Your study roadmap · 9 phases</div>
+  <h1>System Design, from zero to interview ready</h1>
+  <p>These pages are built on top of your handwritten High Level Design notes. Every idea from those 50 pages is in here, explained more gently, corrected where a number or definition slipped, and then pushed further with the topics interviewers love to ask that the notes didn't get to yet.</p>
+  <div class="meta"><span>9 phases</span><span>Beginner → Expert</span><span>Practice questions in every phase</span><span>Progress saved in your browser</span></div>
+</div>
+
+<section class="topic">
+  <h2>How to use these notes</h2>
+  <p>Go in order. Each phase assumes the one before it, and the early phases are where most people quietly lose interviews, because they can draw boxes but can't explain why a box is there. Read a phase, then close the page and try the practice questions at the bottom out loud, as if someone were interviewing you. If you can explain an answer in your own words, press <strong>Mark as understood</strong> on that topic. Your progress shows up right here on this page.</p>
+  <p>Look out for the coloured boxes as you read. Purple <strong>From your notes</strong> boxes tie each idea back to what you wrote, red <strong>Correction</strong> boxes flag places where the original notes had a slip, green <strong>Interview tip</strong> boxes tell you what to actually say in the room, and amber boxes warn about mistakes candidates commonly make.</p>
+  <div class="overall"><span>Overall progress</span><div class="track"><div class="fill" id="fill"></div></div><span id="pct">0%</span></div>
+</section>
+
+<div class="stage">Stage one · Build the vocabulary</div>
+<div class="roadmap">
+  <a class="phase-card" href="phase-1-foundations.html"><div class="num">1</div><div><h3>Foundations: Thinking Like a System Designer</h3><p>What system design really is, HLD vs LLD, functional and non functional requirements, units, latency numbers, back of the envelope math and the nines of availability.</p><div class="pct" data-p="1"></div></div><span class="lvl b">Beginner</span></a>
+  <a class="phase-card" href="phase-2-distributed-systems.html"><div class="num">2</div><div><h3>Distributed Systems Core</h3><p>Why one machine stops being enough, vertical vs horizontal scaling, replication, consistency models, availability vs reliability, CAP and PACELC, latency and throughput.</p><div class="pct" data-p="2"></div></div><span class="lvl b">Beginner → Intermediate</span></a>
+</div>
+
+<div class="stage">Stage two · Learn the building blocks</div>
+<div class="roadmap">
+  <a class="phase-card" href="phase-3-architecture-and-communication.html"><div class="num">3</div><div><h3>Architecture Styles and How Services Talk</h3><p>Monolith, SOA and microservices, client server, DNS, TCP vs UDP, HTTP, REST vs SOAP vs GraphQL vs gRPC, idempotency, stateful vs stateless, polling, long polling and WebSockets.</p><div class="pct" data-p="3"></div></div><span class="lvl i">Intermediate</span></a>
+  <a class="phase-card" href="phase-4-load-balancing-caching-cdn.html"><div class="num">4</div><div><h3>Load Balancing, Caching, CDN and Rate Limiting</h3><p>Load balancer types and algorithms, consistent hashing, every caching pattern and eviction policy, CDNs, and the rate limiting algorithms you will be asked to compare.</p><div class="pct" data-p="4"></div></div><span class="lvl i">Intermediate</span></a>
+  <a class="phase-card" href="phase-5-databases-and-storage.html"><div class="num">5</div><div><h3>Databases and Storage</h3><p>RDBMS, ACID, normalization, isolation levels, every NoSQL family, SQL vs NoSQL decisions, indexing, partitioning and sharding, replication topologies, quorums and object storage.</p><div class="pct" data-p="5"></div></div><span class="lvl i">Intermediate → Advanced</span></a>
+</div>
+
+<div class="stage">Stage three · Go deep</div>
+<div class="roadmap">
+  <a class="phase-card" href="phase-6-async-messaging-kafka.html"><div class="num">6</div><div><h3>Asynchronous Processing and Messaging</h3><p>Sync vs async, queues vs publish subscribe, a proper Kafka deep dive, delivery guarantees, dead letter queues, event driven design, CQRS, event sourcing, batch and stream processing.</p><div class="pct" data-p="6"></div></div><span class="lvl a">Advanced</span></a>
+  <a class="phase-card" href="phase-7-advanced-distributed-patterns.html"><div class="num">7</div><div><h3>Advanced Distributed Patterns</h3><p>Clocks, unique IDs, heartbeats and gossip, Raft consensus, distributed locks, two phase commit and sagas, Bloom filters, geospatial indexes, resilience patterns, observability and security.</p><div class="pct" data-p="7"></div></div><span class="lvl a">Advanced → Expert</span></a>
+</div>
+
+<div class="stage">Stage four · Put it together and perform</div>
+<div class="roadmap">
+  <a class="phase-card" href="phase-8-case-studies.html"><div class="num">8</div><div><h3>Case Studies From Your Notes</h3><p>The interview framework, then full end to end designs of the Web Crawler, Uber style ride sharing and a WhatsApp style chat app, with the estimation math corrected.</p><div class="pct" data-p="8"></div></div><span class="lvl a">Advanced</span></a>
+  <a class="phase-card" href="phase-9-interview-mastery.html"><div class="num">9</div><div><h3>Interview Mastery and Classic Problems</h3><p>The 45 minute playbook, cheat sheets, ten classic designs from URL shortener to payments, a four week study plan and a rapid fire round.</p><div class="pct" data-p="9"></div></div><span class="lvl x">Expert</span></a>
+</div>
+
+</div>
+<script src="assets/app.js"></script>
+<script>
+(function(){
+  var s = window.SD_STORE, totalDone = 0, totalAll = 0;
+  document.querySelectorAll(".pct[data-p]").forEach(function(el){
+    var p = el.getAttribute("data-p");
+    var done = s.get("done:" + p) || {}, total = s.get("total:" + p) || 0;
+    var n = Object.keys(done).filter(function(k){ return done[k]; }).length;
+    totalDone += n; totalAll += total;
+    el.textContent = total ? (n + " of " + total + " topics understood") : "Not started yet";
+  });
+  var pct = totalAll ? Math.round(totalDone / totalAll * 100) : 0;
+  document.getElementById("fill").style.width = pct + "%";
+  document.getElementById("pct").textContent = pct + "%";
+})();
+</script>
+</body>
+</html>

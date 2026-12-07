@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phase 3 · Architecture Styles and How Services Talk</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/viz.js"></script>
+</head>
+<body data-phase="3">
+<div class="layout">
+<nav class="toc"></nav>
+<main>
+
+<section class="topic" id="compare-architectures">
+  <h2>Monolith vs SOA vs microservices at a glance</h2>
+<div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Monolith","text":"Same two events in each style: search traffic jumps 10x, and a bug crashes payments. Watch what each architecture can and cannot contain.","viz":"flow","opts":{"title":"Monolith under stress","hint":"Pick a scenario","width":640,"height":280,
+  "nodes":[
+   {"id":"c","shape":"user","x":60,"y":135,"label":"Users"},
+   {"id":"app","x":300,"y":90,"label":"Monolith","sub":"search · cart · payments","w":240,"h":64},
+   {"id":"app2","x":300,"y":205,"label":"Monolith copy","sub":"search · cart · payments","w":240,"h":64,"hidden":true},
+   {"id":"db","shape":"db","x":555,"y":145,"label":"One DB","tone":"amber","w":96}
+  ],
+  "edges":[{"from":"c","to":"app"},{"from":"app","to":"db"},{"from":"c","to":"app2","hidden":true},{"from":"app2","to":"db","hidden":true}],
+  "scenarios":[
+   {"label":"Search traffic x10","steps":[
+     {"caption":"Search is suddenly 10x busier, but it is welded to cart and payments.","set":{"app":{"badge":"search hot","badgeTone":"red"}},"packets":[{"from":"c","to":"app","count":5,"gap":180}]},
+     {"caption":"The only lever is to copy the <b>entire</b> app. You pay memory and CPU for cart and payments copies nobody needed.","set":{"app2":{"hidden":false,"badge":"full copy"}},"edgeSet":{"c>app2":{"hidden":false},"app2>db":{"hidden":false}},"packets":[{"from":"c","to":"app2","count":4,"gap":200}]}
+   ]},
+   {"label":"Payments bug","steps":[
+     {"caption":"Payments throws an unhandled crash.","set":{"app":{"badge":"payments bug","badgeTone":"red"}}},
+     {"caption":"One process means one fate: search and cart go down too. <b>Poor failure isolation.</b>","set":{"app":{"down":true,"badge":""}},"packets":[{"from":"c","to":"app","label":"search","lost":true,"tone":"red"}]}
+   ]}
+  ]}},
+ {"label":"SOA","viz":"flow","opts":{"title":"SOA under stress","hint":"Pick a scenario","width":640,"height":280,
+  "nodes":[
+   {"id":"c","shape":"user","x":60,"y":140,"label":"Users"},
+   {"id":"esb","x":200,"y":140,"label":"ESB","sub":"central bus","tone":"amber","w":100},
+   {"id":"se","x":385,"y":55,"label":"Search svc","tone":"green"},
+   {"id":"ca","x":385,"y":140,"label":"Cart svc","tone":"green"},
+   {"id":"pa","x":385,"y":225,"label":"Payments svc","tone":"green"},
+   {"id":"db","shape":"db","x":565,"y":140,"label":"Shared DB","tone":"amber","w":96}
+  ],
+  "edges":[{"from":"c","to":"esb"},{"from":"esb","to":"se"},{"from":"esb","to":"ca"},{"from":"esb","to":"pa"},{"from":"se","to":"db"},{"from":"ca","to":"db"},{"from":"pa","to":"db"}],
+  "scenarios":[
+   {"label":"Search traffic x10","steps":[
+     {"caption":"We can add instances of just the search service. Better than the monolith.","set":{"se":{"badge":"x3"}},"packets":[{"from":"c","to":"esb","count":4,"gap":200},{"from":"esb","to":"se","count":4,"gap":200,"delay":700}]},
+     {"caption":"But every search still flows through the one bus and hits the <b>shared database</b>, so cart and payments feel the load too.","packets":[{"from":"se","to":"db","count":4,"gap":200}],"then":{"db":{"badge":"hot","badgeTone":"red"},"esb":{"badge":"busy","badgeTone":"red"}}}
+   ]},
+   {"label":"Payments bug","steps":[
+     {"caption":"Payments crashes. It is a separate process, so search and cart keep running.","set":{"pa":{"down":true}},"packets":[{"from":"esb","to":"se","label":"ok"},{"from":"esb","to":"ca","label":"ok"}]},
+     {"caption":"Better isolation, though a runaway query from one service against the shared DB could still hurt the others.","packets":[{"from":"esb","to":"pa","lost":true,"tone":"red"}]}
+   ]}
+  ]}},
+ {"label":"Microservices","viz":"flow","opts":{"title":"Microservices under stress","hint":"Pick a scenario","width":640,"height":280,
+  "nodes":[
+   {"id":"c","shape":"user","x":60,"y":140,"label":"Users"},
+   {"id":"gw","x":200,"y":140,"label":"Gateway","tone":"blue","w":100},
+   {"id":"se","x":380,"y":55,"label":"Search svc","tone":"green"},
+   {"id":"ca","x":380,"y":140,"label":"Cart svc","tone":"green"},
+   {"id":"pa","x":380,"y":225,"label":"Payments svc","tone":"green"},
+   {"id":"d1","shape":"db","x":565,"y":55,"label":"Elastic","tone":"amber","w":90,"h":44},
+   {"id":"d2","shape":"db","x":565,"y":140,"label":"Redis","tone":"amber","w":90,"h":44},
+   {"id":"d3","shape":"db","x":565,"y":225,"label":"Postgres","tone":"amber","w":90,"h":44}
+  ],
+  "edges":[{"from":"c","to":"gw"},{"from":"gw","to":"se"},{"from":"gw","to":"ca"},{"from":"gw","to":"pa"},{"from":"se","to":"d1"},{"from":"ca","to":"d2"},{"from":"pa","to":"d3"}],
+  "scenarios":[
+   {"label":"Search traffic x10","steps":[
+     {"caption":"Search scales on its own: more pods, and its own search index sized for the load.","set":{"se":{"badge":"x10 pods"}},"packets":[{"from":"c","to":"gw","count":5,"gap":180},{"from":"gw","to":"se","count":5,"gap":180,"delay":700}]},
+     {"caption":"Cart and payments use different data stores, so they do not even notice. <b>Fine grained scaling.</b>","packets":[{"from":"se","to":"d1","count":4,"gap":200},{"from":"gw","to":"ca","label":"cart"}]}
+   ]},
+   {"label":"Payments bug","steps":[
+     {"caption":"Payments crashes. Its blast radius is just payments.","set":{"pa":{"down":true}},"packets":[{"from":"gw","to":"pa","lost":true,"tone":"red"}]},
+     {"caption":"Search and cart keep serving, as long as callers use timeouts and circuit breakers instead of waiting forever.","packets":[{"from":"gw","to":"se","label":"ok"},{"from":"gw","to":"ca","label":"ok"}]}
+   ]}
+  ]}}
+]}
+</script></div>
+</section>
+<section class="topic" id="client-server">
+  <h2>Client server and the request response cycle</h2>
+<div class="viz" data-viz="flow"><script type="application/json">
+{"title":"The request response cycle","hint":"Pick a scenario","width":640,"height":260,
+ "nodes":[
+  {"id":"c","shape":"user","x":70,"y":110,"label":"Browser","sub":"client"},
+  {"id":"s","x":300,"y":120,"label":"Server process","sub":"Express, listening on :443","w":180},
+  {"id":"db","shape":"db","x":540,"y":120,"label":"Postgres","sub":":5432","tone":"amber","w":100,"h":60}
+ ],
+ "edges":[{"from":"c","to":"s","label":"request"},{"from":"s","to":"c","curve":40,"label":"response"},{"from":"s","to":"db"}],
+ "scenarios":[
+  {"label":"One full cycle","steps":[
+    {"caption":"The client opens a connection to the server's IP on <b>port 443</b> and sends a request: method, path, headers.","packets":[{"from":"c","to":"s","label":"GET /me"}]},
+    {"caption":"The server process has been running all along, waiting. It parses the request and runs your handler code.","set":{"s":{"hl":true,"badge":"handler runs"}}},
+    {"caption":"It sends back a status code, headers and a body. The cycle is complete, and the server goes back to listening.","set":{"s":{"hl":false,"badge":""}},"packets":[{"from":"s","to":"c","label":"200 JSON"}]}
+  ]},
+  {"label":"Server is also a client","steps":[
+    {"caption":"Multi tier: the browser is the client of our API server ...","packets":[{"from":"c","to":"s","label":"GET /orders"}]},
+    {"caption":"... and our API server is itself a <b>client</b> of the database server listening on port 5432.","set":{"s":{"badge":"acting as client"}},"seq":true,"packets":[{"from":"s","to":"db","label":"SELECT"},{"from":"db","to":"s","label":"rows"}]},
+    {"caption":"Only then can it answer the original request. Client and server are roles in a conversation, not types of machine.","set":{"s":{"badge":""}},"packets":[{"from":"s","to":"c","label":"200"}]}
+  ]},
+  {"label":"Nobody is listening","steps":[
+    {"caption":"The server process crashed, so no program is bound to port 443 any more.","set":{"s":{"down":true,"sub":"process stopped"}}},
+    {"caption":"The machine is up, but the request has nowhere to go: the client sees <b>connection refused</b>. A server is a process, not a box.","packets":[{"from":"c","to":"s","label":"GET /me","lost":true,"tone":"red"}]}
+  ]}
+ ]}
+</script></div>
+</section>
+<section class="topic" id="url-to-page">
+  <h2>What happens when you type a URL</h2>
+<div class="viz" data-viz="flow"><script type="application/json">
+{"title":"DNS resolution, cold and warm","hint":"Pick a scenario","width":640,"height":300,
+ "nodes":[
+  {"id":"br","x":80,"y":150,"label":"Your browser","sub":"plus OS cache","w":120},
+  {"id":"res","x":280,"y":150,"label":"Recursive resolver","sub":"ISP, 8.8.8.8, 1.1.1.1","tone":"green","w":150},
+  {"id":"root","x":530,"y":50,"label":"Root server","sub":"knows the TLDs","tone":"amber","w":150},
+  {"id":"tld","x":530,"y":150,"label":"TLD server","sub":"knows .com names","tone":"amber","w":150},
+  {"id":"auth","x":530,"y":250,"label":"Authoritative","sub":"facebook's name servers","tone":"amber","w":150}
+ ],
+ "edges":[{"from":"br","to":"res","both":true},{"from":"res","to":"root","both":true},{"from":"res","to":"tld","both":true},{"from":"res","to":"auth","both":true}],
+ "scenarios":[
+  {"label":"Cold cache, full walk","steps":[
+    {"caption":"Nothing is cached. The browser asks the <b>recursive resolver</b>, which will do all the legwork.","packets":[{"from":"br","to":"res","label":"fb.com?"}]},
+    {"caption":"The resolver asks a <b>root server</b>. Root does not know facebook, but it knows who runs <b>.com</b>.","seq":true,"packets":[{"from":"res","to":"root","label":"fb.com?"},{"from":"root","to":"res","label":"ask .com"}]},
+    {"caption":"The <b>.com TLD server</b> replies with facebook's name servers (an NS referral).","seq":true,"packets":[{"from":"res","to":"tld","label":"fb.com?"},{"from":"tld","to":"res","label":"ask ns1.fb"}]},
+    {"caption":"The <b>authoritative</b> server finally returns the A record: 157.240.22.35, valid for its TTL.","seq":true,"packets":[{"from":"res","to":"auth","label":"fb.com?"},{"from":"auth","to":"res","label":"A record"}],"then":{"res":{"badge":"cached, TTL 300s"}}},
+    {"caption":"The resolver hands back the IP, and the browser caches it too. Four network round trips, often 50 to 200 ms in total.","packets":[{"from":"res","to":"br","label":"157.240..."}],"then":{"br":{"badge":"cached"}}}
+  ]},
+  {"label":"Resolver already knows","steps":[
+    {"caption":"Someone else on your ISP looked up facebook a minute ago, so the resolver has it cached.","set":{"res":{"badge":"cached","hl":true},"root":{"dim":true},"tld":{"dim":true},"auth":{"dim":true}}},
+    {"caption":"One short round trip and we are done. Root, TLD and authoritative servers are never touched. This is why DNS scales to the whole internet.","seq":true,"packets":[{"from":"br","to":"res","label":"fb.com?"},{"from":"res","to":"br","label":"IP"}]}
+  ]},
+  {"label":"Browser cache hit","steps":[
+    {"caption":"You visited facebook a few seconds ago, and the TTL has not expired.","set":{"br":{"badge":"cached","hl":true},"res":{"dim":true},"root":{"dim":true},"tld":{"dim":true},"auth":{"dim":true}}},
+    {"caption":"Zero network calls for DNS. The browser goes straight to opening a TCP connection. A low TTL trades these savings for faster failover.","set":{"br":{"badge":"0 ms lookup"}}}
+  ]}
+ ]}
+</script></div>
+<div class="viz" data-viz="sequence"><script type="application/json">
+{"title":"From pressing enter to pixels","width":640,"rowH":36,"pad":80,
+ "actors":[{"id":"b","label":"Browser"},{"id":"d","label":"DNS resolver","tone":"green"},{"id":"s","label":"facebook server","tone":"amber"},{"id":"cdn","label":"CDN edge","tone":"blue"}],
+ "messages":[
+  {"from":"b","to":"d","label":"where is facebook.com?","note":"Caches missed, so the browser asks DNS for the IP address."},
+  {"from":"d","to":"b","label":"157.240.22.35, TTL 300","dashed":true,"tone":"green","note":"The resolver walked root, TLD and authoritative servers (or answered from cache)."},
+  {"from":"b","to":"s","label":"SYN","note":"TCP three way handshake to port 443 begins."},
+  {"from":"s","to":"b","label":"SYN ACK","dashed":true,"tone":"amber","note":"The server agrees to open a connection."},
+  {"from":"b","to":"s","label":"ACK + TLS ClientHello","note":"The final ACK can travel with the first TLS message, saving time."},
+  {"from":"s","to":"b","label":"ServerHello, certificate","dashed":true,"tone":"amber","note":"The server proves it is really facebook.com with a certificate. With TLS 1.3 the keys are agreed in this one round trip."},
+  {"from":"b","to":"s","label":"GET / (encrypted)","note":"Now the actual HTTP request goes out, inside the TLS tunnel."},
+  {"from":"s","to":"b","label":"200 OK, HTML","dashed":true,"tone":"amber","note":"Load balancers and app servers build the page and send back the HTML."},
+  {"from":"b","to":"cdn","label":"GET app.js, style.css, images","note":"The browser parses the HTML and fetches static assets, usually from a nearby CDN edge."},
+  {"from":"cdn","to":"b","label":"200 assets (cached at edge)","dashed":true,"tone":"blue","note":"The CDN serves them from a location close to you, fast."},
+  {"from":"b","to":"b","label":"layout, paint, run JS","note":"Finally the browser renders the page. Every step above is a place where latency can hide."}
+ ]}
+</script></div>
+</section></main>
+</div>
+<script>
+(function () {
+  var V = window.SDViz;
+  if (!V) return;
+
+  function onVisible(root, fn) {
+    if ("IntersectionObserver" in window) {
+      var done = false;
+      var io = new IntersectionObserver(function (es) {
+        es.forEach(function (e) { if (e.isIntersecting && !done) { done = true; io.disconnect(); fn(); } });
+      }, { threshold: 0.3 });
+      io.observe(root);
+      return io;
+    }
+    fn();
+    return null;
+  }
+
+  /* ---------- 1. Encapsulation through the layers ---------- */
+  V.register("osilayers", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var scen = api.h("div", "vz-scen", root);
+    var stage = api.h("div", "vz-stage", root);
+    var svg = api.s("svg", { viewBox: "0 0 640 330", role: "img", "aria-label": "Encapsulation through network layers" }, stage);
+    var cap = api.h("div", "vz-caption", root);
+    var bar = api.h("div", "vz-controls", root);
+    var bPrev = api.h("button", "vz-btn", bar, "‹ Back");
+    var bPlay = api.h("button", "vz-btn vz-primary", bar, "▶ Play");
+    var bNext = api.h("button", "vz-btn", bar, "Step ›");
+    var dotsEl = api.h("div", "vz-dots", bar);
+    var L = [["L7 Application", "HTTP"], ["L4 Transport", "TCP, ports"], ["L3 Network", "IP addresses"], ["L2 Data link", "Ethernet, MAC"], ["L1 Physical", "signals on a wire"]];
+    function rowY(i) { return 52 + i * 56; }
+    api.text(svg, 95, 16, "Sender · your laptop", { "class": "vz-label", style: "fill:var(--ink)" });
+    api.text(svg, 545, 16, "Receiver · the server", { "class": "vz-label", style: "fill:var(--ink)" });
+    api.s("line", { x1: 172, x2: 468, y1: rowY(4), y2: rowY(4), "class": "vz-edge vz-dashed" }, svg);
+    api.text(svg, 320, rowY(4) + 34, "cable, fibre or radio between the two machines", { "class": "vz-sub", style: "fill:var(--muted)" });
+    var rows = { s: [], r: [] };
+    ["s", "r"].forEach(function (side) {
+      var cx = side === "s" ? 95 : 545;
+      L.forEach(function (l, i) {
+        var g = api.s("g", { "class": "vz-node", transform: "translate(" + cx + "," + rowY(i) + ")" }, svg);
+        api.applyTone(g, "muted");
+        api.s("rect", { x: -75, y: -21, width: 150, height: 42, rx: 9, "class": "vz-body" }, g);
+        api.text(g, 0, -7, l[0], { "class": "vz-label" });
+        api.text(g, 0, 10, l[1], { "class": "vz-sub" });
+        rows[side].push(g);
+      });
+    });
+    var pg = api.s("g", null, svg);
+    var SEG = {
+      eth: { w: 44, t: "ETH", tone: "amber" }, ip: { w: 50, t: "IP", tone: "blue" },
+      tcp: { w: 52, t: "TCP", tone: "green" }, data: { w: 88, t: "GET /cart", tone: "brand" }, fcs: { w: 36, t: "FCS", tone: "amber" }
+    };
+    var ALL = ["eth", "ip", "tcp", "data", "fcs"];
+    var steps = [
+      { side: "s", row: 0, segs: ["data"], pdu: "data", cap: "Your browser writes an HTTP request, <b>GET /cart</b>. Up here it is just application data, and the app has no idea how it will travel." },
+      { side: "s", row: 1, segs: ["tcp", "data"], pdu: "segment", cap: "<b>Transport</b> wraps it in a TCP header: source port 51000, destination port <b>443</b>, plus sequence numbers for ordering. Now it is called a <b>segment</b>." },
+      { side: "s", row: 2, segs: ["ip", "tcp", "data"], pdu: "packet", cap: "<b>Network</b> adds an IP header: from 10.0.0.5 to 157.240.22.35. Routers read only this part to choose the next hop. Now it is a <b>packet</b>." },
+      { side: "s", row: 3, segs: ALL, pdu: "frame", cap: "<b>Data link</b> adds an Ethernet header with the MAC address of the next hop on this local network, and a checksum trailer (FCS). Now it is a <b>frame</b>." },
+      { side: "s", row: 4, segs: ALL, pdu: "bits", cap: "<b>Physical</b> turns the frame into voltage, light or radio. Every router along the way unwraps up to L3, picks a route, and wraps a fresh frame for the next link." },
+      { side: "r", row: 3, segs: ALL, pdu: "frame", cap: "At the server, the network card checks the MAC address and the checksum, then strips the Ethernet wrapper." },
+      { side: "r", row: 2, segs: ["ip", "tcp", "data"], pdu: "packet", cap: "IP confirms the packet is addressed to this machine and removes its header." },
+      { side: "r", row: 1, segs: ["tcp", "data"], pdu: "segment", cap: "TCP puts segments back in order, acknowledges them, and uses <b>port 443</b> to hand the bytes to the right process." },
+      { side: "r", row: 0, segs: ["data"], pdu: "data", cap: "The web server finally reads <b>GET /cart</b>. Each layer only ever talked to its matching layer on the other machine. That is encapsulation." }
+    ];
+    var views = [
+      { label: "Walk through the layers" },
+      { label: "What an L4 load balancer sees", segs: ALL, see: ["ip", "tcp"], rows: [1, 2], cap: "An <b>L4 load balancer</b> reads only IP addresses and TCP ports. The HTTP inside is a sealed box to it (often still encrypted), so it cannot route by URL, but it is extremely fast and works for any protocol." },
+      { label: "What an L7 load balancer sees", segs: ALL, see: ["ip", "tcp", "data"], rows: [0, 1, 2], cap: "An <b>L7 load balancer</b> terminates TLS and reads the HTTP request itself: path, headers, cookies. So it can send <code>/cart</code> to the cart service and <code>/search</code> to search, at the cost of more CPU per request." }
+    ];
+    var cur = -1, mode = 0, py = rowY(0), anim = null, timer = null, playing = false;
+    var dotEls = steps.map(function (st, i) {
+      var d = api.h("button", "vz-dot", dotsEl);
+      d.setAttribute("aria-label", "Step " + (i + 1));
+      d.onclick = function () { stop(); setMode(0); go(i); };
+      return d;
+    });
+    function drawPacket(segs, see, pdu) {
+      while (pg.firstChild) pg.removeChild(pg.firstChild);
+      var total = 0;
+      segs.forEach(function (k) { total += SEG[k].w; });
+      var x = 320 - total / 2;
+      segs.forEach(function (k) {
+        var sg = SEG[k];
+        var g = api.s("g", { "class": "vz-node" }, pg);
+        api.applyTone(g, sg.tone);
+        if (see && see.indexOf(k) < 0) g.classList.add("vz-dim");
+        if (see && see.indexOf(k) >= 0) g.classList.add("vz-hl");
+        api.s("rect", { x: x, y: -13, width: sg.w, height: 26, rx: 4, "class": "vz-body" }, g);
+        api.text(g, x + sg.w / 2, 1, sg.t, { "class": "vz-sub", style: "font-weight:700;opacity:1" });
+        x += sg.w;
+      });
+      api.text(pg, 320, -24, pdu, { "class": "vz-sub", style: "fill:var(--muted);font-weight:700;letter-spacing:.06em" });
+    }
+    function moveTo(y) {
+      if (anim) anim.cancel();
+      var from = py;
+      anim = api.animate(450, function (t) { py = from + (y - from) * t; pg.setAttribute("transform", "translate(0," + py + ")"); });
+    }
+    function lightRows(side, list, tone) {
+      ["s", "r"].forEach(function (sd) {
+        rows[sd].forEach(function (g, i) {
+          var on = (side === "both" || side === sd) && list.indexOf(i) >= 0;
+          api.applyTone(g, on ? tone : "muted");
+          g.classList.toggle("vz-hl", on);
+        });
+      });
+    }
+    function go(i) {
+      cur = i;
+      var st = steps[i];
+      drawPacket(st.segs, null, st.pdu);
+      moveTo(rowY(st.row));
+      lightRows(st.side, [st.row], st.side === "s" ? "brand" : "green");
+      cap.innerHTML = '<span class="vz-stepno">' + (i + 1) + "/" + steps.length + "</span>" + st.cap;
+      dotEls.forEach(function (d, j) { d.classList.toggle("on", j === i); d.classList.toggle("past", j < i); });
+    }
+    function setMode(m) {
+      mode = m;
+      Array.prototype.forEach.call(scen.children, function (c, j) { c.classList.toggle("on", j === m); });
+      if (m > 0) {
+        stop();
+        var v = views[m];
+        drawPacket(v.segs, v.see, "the frame as it arrives at the load balancer");
+        moveTo(rowY(2) + 28);
+        lightRows("both", v.rows, "blue");
+        cap.innerHTML = v.cap;
+        dotEls.forEach(function (d) { d.classList.remove("on", "past"); });
+      }
+    }
+    views.forEach(function (v, j) {
+      var b = api.h("button", "vz-chip" + (j === 0 ? " on" : ""), scen, v.label);
+      b.onclick = function () { setMode(j); if (j === 0) go(0); };
+    });
+    function stop() { playing = false; clearTimeout(timer); bPlay.innerHTML = "▶ Play"; }
+    function tick() { if (!playing) return; go((cur + 1) % steps.length); timer = setTimeout(tick, 2600); }
+    function play() { if (mode !== 0) setMode(0); playing = true; bPlay.innerHTML = "❚❚ Pause"; tick(); }
+    bPlay.onclick = function () { if (playing) stop(); else play(); };
+    bNext.onclick = function () { stop(); if (mode !== 0) setMode(0); go((cur + 1) % steps.length); };
+    bPrev.onclick = function () { stop(); if (mode !== 0) setMode(0); go(cur <= 0 ? steps.length - 1 : cur - 1); };
+    go(0);
+    var io = onVisible(root, function () { if (!api.reduceMotion && cur === 0 && mode === 0) { playing = true; bPlay.innerHTML = "❚❚ Pause"; timer = setTimeout(tick, 2600); } });
+    return { destroy: function () { stop(); if (anim) anim.cancel(); if (io) io.disconnect(); } };
+  });
+
+  /* ---------- 2. TCP vs UDP under packet loss ---------- */
+  V.register("tcpudp", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var ctl = api.h("div", "vz-controls", root);
+    api.h("span", "vz-in-l", ctl, "Packet loss");
+    var rng = api.h("input", "", ctl);
+    rng.type = "range"; rng.min = 0; rng.max = 50; rng.step = 5; rng.value = 20;
+    rng.style.accentColor = "var(--brand)";
+    rng.setAttribute("aria-label", "Packet loss percent");
+    var rv = api.h("span", "vz-in-v", ctl, "20%");
+    var bGo = api.h("button", "vz-btn vz-primary", ctl, "▶ Send 8 packets");
+    var stage = api.h("div", "vz-stage", root);
+    var svg = api.s("svg", { viewBox: "0 0 640 330", role: "img", "aria-label": "TCP and UDP sending the same packets over a lossy network" }, stage);
+    var cap = api.h("div", "vz-caption", root);
+    var N = 8, T = 1000, GAP = 280, ONEWAY = 50;
+    var lanes = [{ id: "tcp", y0: 8, name: "TCP · handshake, ACKs, retransmits, in order", tone: "green" }, { id: "udp", y0: 172, name: "UDP · fire and forget", tone: "blue" }];
+    var L = {};
+    lanes.forEach(function (ln) {
+      var y = ln.y0;
+      api.text(svg, 320, y + 10, ln.name, { "class": "vz-label", style: "fill:var(--ink)" });
+      [[20, "Sender"], [536, "Receiver"]].forEach(function (b) {
+        var g = api.s("g", { "class": "vz-node" }, svg);
+        api.applyTone(g, ln.tone);
+        api.s("rect", { x: b[0], y: y + 24, width: 84, height: 44, rx: 9, "class": "vz-body" }, g);
+        api.text(g, b[0] + 42, y + 46, b[1], { "class": "vz-label" });
+      });
+      api.s("line", { x1: 110, x2: 530, y1: y + 46, y2: y + 46, "class": "vz-edge vz-dashed" }, svg);
+      api.text(svg, 140, y + 104, "app gets", { "class": "vz-sub", style: "fill:var(--muted);font-weight:700", "text-anchor": "end" });
+      var slots = [];
+      for (var i = 0; i < N; i++) {
+        var g = api.s("g", { "class": "vz-node" }, svg);
+        api.applyTone(g, "muted");
+        api.s("rect", { x: 152 + i * 44, y: y + 92, width: 36, height: 24, rx: 5, "class": "vz-body" }, g);
+        var t = api.text(g, 170 + i * 44, y + 104, String(i + 1), { "class": "vz-sub", style: "font-weight:700;opacity:1" });
+        slots.push({ g: g, t: t, st: "" });
+      }
+      L[ln.id] = { y: y + 46, slots: slots, fl: api.s("g", null, svg) };
+    });
+    var raf = null, flights = [], plan = null, t0 = 0, first = true;
+    rng.oninput = function () { rv.innerHTML = rng.value + "%"; };
+    function mkFlight(lane, start, lost, label, tone, back) {
+      var g = api.s("g", { "class": "vz-packet" }, L[lane].fl);
+      api.applyTone(g, tone);
+      api.s("circle", { r: 11 }, g);
+      api.text(g, 0, 1, label, { "class": "vz-plabel" });
+      g.style.display = "none";
+      var x = api.s("text", { x: 320, y: L[lane].y - 16, "text-anchor": "middle", style: "fill:var(--red);font-weight:800;font-size:16px;display:none" }, L[lane].fl);
+      x.textContent = "✕";
+      flights.push({ lane: lane, start: start, lost: lost, g: g, x: x, back: !!back });
+    }
+    function build() {
+      flights = [];
+      lanes.forEach(function (ln) { var f = L[ln.id].fl; while (f.firstChild) f.removeChild(f.firstChild); L[ln.id].slots.forEach(function (s) { s.st = ""; }); });
+      var p = +rng.value / 100, lostFirst = [], i;
+      for (i = 0; i < N; i++) lostFirst.push(first ? (p > 0 && (i === 2 || (p >= 0.2 && i === 5))) : Math.random() < p);
+      first = false;
+      var udpArr = [], tcpArr = [], tcpDel = [], retx = 0, lost = 0;
+      for (i = 0; i < N; i++) {
+        var s0 = i * GAP;
+        mkFlight("udp", s0, lostFirst[i], String(i + 1), "blue");
+        udpArr.push(lostFirst[i] ? null : s0 + T);
+        if (lostFirst[i]) lost++;
+      }
+      mkFlight("tcp", 0, false, "SYN", "muted");
+      mkFlight("tcp", T, false, "S/A", "muted", true);
+      var base = 2 * T;
+      for (i = 0; i < N; i++) {
+        var s = base + i * GAP, isLost = lostFirst[i], tries = 0;
+        mkFlight("tcp", s, isLost, String(i + 1), "green");
+        while (isLost && tries < 3) {
+          tries++; retx++;
+          s = s + 2 * T;
+          isLost = tries < 3 && Math.random() < p;
+          mkFlight("tcp", s, isLost, String(i + 1), "amber");
+        }
+        tcpArr.push(s + T);
+        tcpDel.push(Math.max(s + T, i ? tcpDel[i - 1] : 0));
+      }
+      var udpEnd = 0; udpArr.forEach(function (a) { if (a && a > udpEnd) udpEnd = a; });
+      if (!udpEnd) udpEnd = (N - 1) * GAP + T;
+      plan = { udpArr: udpArr, tcpArr: tcpArr, tcpDel: tcpDel, retx: retx, lost: lost, end: Math.max(tcpDel[N - 1], udpEnd) + 400, tcpEnd: tcpDel[N - 1], udpEnd: udpEnd };
+    }
+    function setSlot(s, st) {
+      if (s.st === st) return;
+      s.st = st;
+      api.applyTone(s.g, st === "ok" ? "green" : st === "wait" ? "amber" : st === "gone" ? "red" : "muted");
+      s.g.classList.toggle("vz-hl", st === "wait");
+    }
+    function frameAt(now) {
+      flights.forEach(function (f) {
+        var p = (now - f.start) / T;
+        if (p < 0 || p >= 1 || (f.lost && p >= 0.5)) {
+          f.g.style.display = "none";
+          f.x.style.display = f.lost && p >= 0.5 && p < 1.2 ? "" : "none";
+          return;
+        }
+        f.g.style.display = "";
+        var x = f.back ? 530 - 420 * p : 110 + 420 * p;
+        f.g.setAttribute("transform", "translate(" + x.toFixed(1) + "," + L[f.lane].y + ")");
+      });
+      for (var i = 0; i < N; i++) {
+        var u = plan.udpArr[i];
+        setSlot(L.udp.slots[i], u !== null && now >= u ? "ok" : (u === null && now >= plan.udpEnd ? "gone" : ""));
+        setSlot(L.tcp.slots[i], now >= plan.tcpDel[i] ? "ok" : now >= plan.tcpArr[i] ? "wait" : "");
+      }
+      if (now < plan.tcpEnd && now > 2 * T) cap.innerHTML = "Amber slots on the TCP side arrived but are <b>held back</b>: TCP will not hand packet 4 to the app until a missing packet 3 is retransmitted. That stall is <b>head of line blocking</b>.";
+    }
+    function ms(v) { return Math.round(v / T * ONEWAY) + " ms"; }
+    function summary() {
+      var got = N - plan.lost;
+      cap.innerHTML = "Assuming 50 ms one way latency. <b>TCP</b>: all 8 packets reached the app, in order, after " + ms(plan.tcpEnd) + " (one round trip of handshake first, then " + plan.retx + " retransmit" + (plan.retx === 1 ? "" : "s") + "). <b>UDP</b>: " + got + " of 8 arrived by " + ms(plan.udpEnd) + " and " + plan.lost + " vanished for good. For a video call, UDP's gaps are a tiny glitch; TCP's waiting is a freeze.";
+    }
+    function run() {
+      if (raf) cancelAnimationFrame(raf);
+      build();
+      cap.innerHTML = "TCP first spends a round trip on the handshake (SYN, SYN ACK). UDP starts sending immediately.";
+      if (api.reduceMotion) { frameAt(plan.end); summary(); return; }
+      t0 = performance.now();
+      function f(ts) {
+        var now = (ts - t0);
+        frameAt(now);
+        if (now < plan.end) raf = requestAnimationFrame(f); else { raf = null; summary(); }
+      }
+      raf = requestAnimationFrame(f);
+    }
+    bGo.onclick = run;
+    build(); frameAt(0);
+    cap.innerHTML = "Both protocols send the same 8 packets over the same lossy network. Press send, then drag the loss slider and try again.";
+    var io = onVisible(root, run);
+    return { destroy: function () { if (raf) cancelAnimationFrame(raf); if (io) io.disconnect(); } };
+  });
+
+  /* ---------- 3. HTTP/1.1 vs HTTP/2 vs HTTP/3 page load ---------- */
+  V.register("httpversions", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var box = api.h("div", "vz-calc", root);
+    var ins = api.h("div", "vz-inputs", box);
+    function slider(label, min, max, step, val, fmt) {
+      var row = api.h("div", "vz-in", ins);
+      api.h("span", "vz-in-l", row, label);
+      var r = api.h("input", "", row);
+      r.type = "range"; r.min = min; r.max = max; r.step = step; r.value = val;
+      r.setAttribute("aria-label", label);
+      var v = api.h("span", "vz-in-v", row, fmt(val));
+      r.oninput = function () { v.innerHTML = fmt(+r.value); draw(true); };
+      return r;
+    }
+    var rN = slider("Files the page needs", 3, 12, 1, 8, function (v) { return v + " files"; });
+    var rR = slider("Round trip time", 20, 300, 10, 100, function (v) { return v + " ms"; });
+    var scen = api.h("div", "vz-scen", root);
+    scen.style.padding = "0 12px 6px";
+    var drop = false;
+    var cA = api.h("button", "vz-chip on", scen, "Clean network");
+    var cB = api.h("button", "vz-chip", scen, "Lose one packet");
+    cA.onclick = function () { drop = false; cA.classList.add("on"); cB.classList.remove("on"); draw(false); };
+    cB.onclick = function () { drop = true; cB.classList.add("on"); cA.classList.remove("on"); draw(false); };
+    var stage = api.h("div", "vz-stage", root);
+    var svg = api.s("svg", { viewBox: "0 0 640 300", role: "img", "aria-label": "Page load timeline per HTTP version" }, stage);
+    var cap = api.h("div", "vz-caption", root);
+    var D = 0.3, anim = null;
+    function model(n) {
+      var out = [], i, extra = [0, 0, 0, 0, 0, 0];
+      var h1 = [];
+      for (i = 0; i < n; i++) {
+        var c = i % 6, k = Math.floor(i / 6), segs = [];
+        if (k === 0) segs.push([0, 2, "setup"]);
+        var s = 2 + k * (1 + D) + extra[c];
+        segs.push([s, s + 1 + D, "req"]);
+        if (drop && i === 1) { segs.push([s + 1 + D, s + 2 + D, "stall"]); extra[c] += 1; }
+        h1.push(segs);
+      }
+      out.push({ name: "HTTP/1.1", sub: "up to 6 TCP connections", tone: "amber", rows: h1 });
+      var h2 = [];
+      for (i = 0; i < n; i++) {
+        var s2 = 2 + i * 0.04, sg = [];
+        if (i === 0) sg.push([0, 2, "setup"]);
+        sg.push([s2, s2 + 1 + D, "req"]);
+        if (drop) sg.push([s2 + 1 + D, s2 + 2 + D, "stall"]);
+        h2.push(sg);
+      }
+      out.push({ name: "HTTP/2", sub: "1 TCP connection, multiplexed", tone: "brand", rows: h2 });
+      var h3 = [];
+      for (i = 0; i < n; i++) {
+        var s3 = 1 + i * 0.04, sq = [];
+        if (i === 0) sq.push([0, 1, "setup"]);
+        sq.push([s3, s3 + 1 + D, "req"]);
+        if (drop && i === 1) sq.push([s3 + 1 + D, s3 + 2 + D, "stall"]);
+        h3.push(sq);
+      }
+      out.push({ name: "HTTP/3", sub: "QUIC over UDP", tone: "green", rows: h3 });
+      out.forEach(function (v) { v.end = 0; v.rows.forEach(function (r) { r.forEach(function (sg) { if (sg[1] > v.end) v.end = sg[1]; }); }); });
+      return out;
+    }
+    function draw(instant) {
+      if (anim) anim.cancel();
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+      var n = +rN.value, rtt = +rR.value, M = model(n);
+      var maxT = 0; M.forEach(function (v) { if (v.end > maxT) maxT = v.end; });
+      maxT = Math.ceil(maxT + 0.2);
+      var x0 = 150, x1 = 600, sc = (x1 - x0) / maxT, rowH = 9, y = 8, bars = [];
+      M.forEach(function (v) {
+        var g = api.s("g", { "class": "vz-node" }, svg);
+        api.applyTone(g, v.tone);
+        api.text(g, 10, y + 12, v.name, { "class": "vz-label", "text-anchor": "start" });
+        api.text(g, 10, y + 28, v.sub, { "class": "vz-sub", "text-anchor": "start" });
+        api.text(g, 630, y + 8, "page ready ≈ " + Math.round(v.end * rtt) + " ms", { "class": "vz-label", "text-anchor": "end" });
+        var yy = y + 18;
+        v.rows.forEach(function (r) {
+          r.forEach(function (sg) {
+            var tn = sg[2] === "setup" ? "muted" : sg[2] === "stall" ? "red" : v.tone;
+            var rg = api.s("g", { "class": "vz-node" }, svg);
+            api.applyTone(rg, tn);
+            var rect = api.s("rect", { x: x0 + sg[0] * sc, y: yy, width: 0, height: rowH - 2, rx: 2, "class": "vz-body", style: "stroke-width:1" }, rg);
+            bars.push({ el: rect, a: sg[0], b: sg[1] });
+          });
+          yy += rowH;
+        });
+        y = yy + 16;
+      });
+      api.s("line", { x1: x0, x2: x1, y1: y - 6, y2: y - 6, "class": "vz-edge" }, svg);
+      for (var k = 0; k <= maxT; k++) {
+        api.s("line", { x1: x0 + k * sc, x2: x0 + k * sc, y1: 10, y2: y - 6, style: "stroke:var(--line);stroke-width:1" }, svg).parentNode.insertBefore(svg.lastChild, svg.firstChild);
+        api.text(svg, x0 + k * sc, y + 6, (k * rtt) + " ms", { "class": "vz-sub", style: "fill:var(--muted)" });
+      }
+      svg.setAttribute("viewBox", "0 0 640 " + (y + 16));
+      function paint(tt) { var now = tt * maxT; bars.forEach(function (b) { var e = Math.min(b.b, Math.max(b.a, now)); b.el.setAttribute("width", Math.max(0, (e - b.a) * sc).toFixed(1)); }); }
+      if (instant || api.reduceMotion) paint(1); else anim = api.animate(1600, paint);
+      var t1 = Math.round(M[0].end * rtt), t2 = Math.round(M[1].end * rtt), t3 = Math.round(M[2].end * rtt);
+      cap.innerHTML = (drop
+        ? "One packet of file 2 is lost. <b>HTTP/1.1</b> stalls only the connection carrying it. <b>HTTP/2</b> stalls <b>every</b> stream, because TCP refuses to deliver anything past the gap (TCP head of line blocking), so it can even lose to HTTP/1.1. <b>HTTP/3</b> stalls only file 2: QUIC streams are independent."
+        : "Grey is connection setup: TCP plus TLS 1.3 costs 2 round trips, QUIC combines them into 1. HTTP/1.1 can only fetch one file at a time per connection, so beyond 6 files it queues. HTTP/2 and HTTP/3 send every request at once on one connection.")
+        + " Here: " + t1 + " ms vs " + t2 + " ms vs " + t3 + " ms.";
+    }
+    draw(true);
+    var io = onVisible(root, function () { draw(false); });
+    return { destroy: function () { if (anim) anim.cancel(); if (io) io.disconnect(); } };
+  });
+
+  /* ---------- 4. Recap quiz ---------- */
+  V.register("pickquiz", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var qs = o.questions || [];
+    var qEl = api.h("div", "vz-caption", root);
+    qEl.style.borderTop = "0";
+    qEl.style.fontWeight = "700";
+    var opts = api.h("div", "vz-scen", root);
+    opts.style.padding = "0 12px 10px";
+    var fb = api.h("div", "vz-caption", root);
+    var bar = api.h("div", "vz-controls", root);
+    var bNext = api.h("button", "vz-btn vz-primary", bar, "Next question ›");
+    var bRe = api.h("button", "vz-btn", bar, "↺ Start over");
+    var score = api.h("span", "vz-hint", bar, "");
+    score.style.marginLeft = "auto";
+    var i = 0, right = 0, answered = 0, locked = false;
+    function show() {
+      var q = qs[i];
+      locked = false;
+      qEl.innerHTML = '<span class="vz-stepno">' + (i + 1) + "/" + qs.length + "</span>" + q.q;
+      opts.innerHTML = "";
+      fb.innerHTML = "Pick the option you would say in the interview.";
+      q.options.forEach(function (op, k) {
+        var b = api.h("button", "vz-chip", opts, op);
+        b.onclick = function () {
+          if (locked) return;
+          locked = true; answered++;
+          var ok = k === q.answer;
+          if (ok) right++;
+          Array.prototype.forEach.call(opts.children, function (c, j) {
+            if (j === q.answer) { c.classList.add("on"); c.style.background = "var(--green)"; c.style.borderColor = "var(--green)"; c.style.color = "#fff"; }
+            else if (j === k) { c.style.borderColor = "var(--red)"; c.style.color = "var(--red)"; }
+          });
+          fb.innerHTML = (ok ? "<b>Yes.</b> " : "<b>Not quite.</b> ") + q.why;
+          score.innerHTML = right + " of " + answered + " right";
+        };
+      });
+    }
+    bNext.onclick = function () { i = (i + 1) % qs.length; show(); };
+    bRe.onclick = function () { i = 0; right = 0; answered = 0; score.innerHTML = ""; show(); };
+    if (qs.length) show();
+    return { destroy: function () {} };
+  });
+})();
+</script>
+<script src="assets/app.js"></script>
+</body>
+</html>

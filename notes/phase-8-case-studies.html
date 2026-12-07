@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phase 8 · Case Studies From Your Notes</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/viz.js"></script>
+<style>
+.d rect.n{fill:var(--brand-soft);stroke:var(--brand);stroke-width:2}
+.d rect.g{fill:var(--green-soft);stroke:var(--green);stroke-width:2}
+.d rect.s{fill:var(--amber-soft);stroke:var(--amber);stroke-width:2}
+.d rect.b{fill:var(--blue-soft);stroke:var(--blue);stroke-width:2}
+.d rect.z{fill:none;stroke:var(--line);stroke-width:2;stroke-dasharray:6 4}
+.d text{fill:var(--ink);font-size:13px}
+.d text.t{font-weight:700}
+.d text.m{fill:var(--muted);font-size:11.5px}
+.d line,.d path.l{stroke:var(--muted);stroke-width:1.6;fill:none}
+.d circle.v{fill:var(--brand-soft);stroke:var(--brand);stroke-width:2}
+.d .ah{fill:var(--muted)}
+</style>
+</head>
+<body data-phase="8">
+<div class="layout">
+<nav class="toc"></nav>
+<main>
+
+<div class="hero">
+  <div class="kicker">Phase 8 of 9 · Advanced</div>
+  <h1>Case Studies From Your Notes</h1>
+  <p>This is where everything you learned comes together. We take the three designs from your notebook, the web crawler, the ride sharing app and the chat app, and rebuild each one the way a strong candidate would in a real interview: requirements, numbers, APIs, data, architecture, deep dives and trade offs.</p>
+  <div class="meta"><span>~75 min read</span><span>21 topics</span><span>3 full designs</span><span>Math corrected</span></div>
+</div>
+
+<!-- ============ FRAMEWORK ============ -->
+<section class="topic" id="framework">
+  <h2>The repeatable interview framework</h2>
+  <p class="sub">Every design question, no matter how scary it sounds, follows the same seven steps.</p>
+  <p>Here is a secret that took me years to really believe: interviewers are not checking whether you have memorized how Uber works. They are watching how you think. If you walk through the same calm, structured path every time, you look senior even on a problem you have never seen before. Your notes already follow this shape for every case study, so let us name the steps clearly.</p>
+  <div class="flow">
+    <span class="box">1 · Requirements</span><span class="arrow">→</span>
+    <span class="box">2 · Estimation</span><span class="arrow">→</span>
+    <span class="box">3 · API</span><span class="arrow">→</span>
+    <span class="box">4 · Data model</span><span class="arrow">→</span>
+    <span class="box alt">5 · High level design</span><span class="arrow">→</span>
+    <span class="box alt">6 · Deep dives</span><span class="arrow">→</span>
+    <span class="box store">7 · Bottlenecks and trade offs</span>
+  </div>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Walk the 45 minute framework","width":640,"height":250,
+ "intro":"Seven steps, one calm path. Press <b>Play</b> or <b>Step</b> to see what you do in each one and roughly when on the clock.",
+ "nodes":[
+  {"id":"r","x":80,"y":70,"w":130,"label":"1 · Requirements","sub":"functional, non functional","dim":true},
+  {"id":"e","x":240,"y":70,"w":130,"label":"2 · Estimation","sub":"QPS, storage, servers","dim":true},
+  {"id":"a","x":400,"y":70,"w":130,"label":"3 · API","sub":"3 to 6 endpoints","dim":true},
+  {"id":"d","x":560,"y":70,"w":130,"label":"4 · Data model","sub":"entities, keys, DB","dim":true},
+  {"id":"h","x":560,"y":185,"w":130,"label":"5 · High level","sub":"boxes and arrows","tone":"green","dim":true},
+  {"id":"dd","x":400,"y":185,"w":130,"label":"6 · Deep dives","sub":"two hardest parts","tone":"green","dim":true},
+  {"id":"b","x":220,"y":185,"w":170,"label":"7 · Bottlenecks","sub":"SPOFs, hot keys, 10x","tone":"amber","dim":true}
+ ],
+ "edges":[{"from":"r","to":"e"},{"from":"e","to":"a"},{"from":"a","to":"d"},{"from":"d","to":"h"},{"from":"h","to":"dd"},{"from":"dd","to":"b"}],
+ "steps":[
+  {"caption":"<b>Requirements, minutes 0 to 5.</b> Split functional from non functional, and agree on what is out of scope. This is HLD step one from your notes.","set":{"r":{"dim":false,"hl":true,"badge":"0 to 5 min"}}},
+  {"caption":"<b>Estimation, minutes 5 to 10.</b> Users, QPS, peak, storage, servers. Round hard and end with a design conclusion.","set":{"r":{"hl":false},"e":{"dim":false,"hl":true,"badge":"5 to 10 min"}},"packets":[{"from":"r","to":"e","label":"scope"}]},
+  {"caption":"<b>API, minutes 10 to 13.</b> Three to six endpoints lock the contract before any boxes appear.","set":{"e":{"hl":false},"a":{"dim":false,"hl":true,"badge":"10 to 13"}},"packets":[{"from":"e","to":"a","label":"numbers"}]},
+  {"caption":"<b>Data model, minutes 13 to 17.</b> Main entities, keys, and which database and why, including the partition key.","set":{"a":{"hl":false},"d":{"dim":false,"hl":true,"badge":"13 to 17"}},"packets":[{"from":"a","to":"d","label":"contract"}]},
+  {"caption":"<b>High level design, minutes 17 to 27.</b> Clients, LBs, services, caches, queues, DBs, and walk one request end to end.","set":{"d":{"hl":false},"h":{"dim":false,"hl":true,"badge":"17 to 27"}},"packets":[{"from":"d","to":"h","label":"schema"}]},
+  {"caption":"<b>Deep dives, minutes 27 to 39.</b> The longest block. Usually the interviewer nudges you towards the two hardest parts.","set":{"h":{"hl":false},"dd":{"dim":false,"hl":true,"badge":"27 to 39"}},"packets":[{"from":"h","to":"dd","label":"zoom in"}]},
+  {"caption":"<b>Bottlenecks and trade offs, minutes 39 to 44.</b> Single points of failure, hot keys, what breaks at 10x, what you would monitor. Steps 1 to 5 are HLD, step 6 is where LLD thinking shows.","set":{"dd":{"hl":false},"b":{"dim":false,"hl":true,"badge":"39 to 44"}},"packets":[{"from":"dd","to":"b","label":"stress"}]}
+ ]}
+</script></div>
+  <table>
+    <thead><tr><th>Step</th><th>What you actually do</th><th>Rough time (45 min round)</th></tr></thead>
+    <tbody>
+      <tr><td>Requirements</td><td>Split into functional (what the product does) and non functional (performance, latency, availability, consistency, security, scale). Agree on what is out of scope.</td><td>5 min</td></tr>
+      <tr><td>Estimation</td><td>Users, QPS, peak QPS, storage per day and per year, bandwidth, number of servers. Round aggressively.</td><td>5 min</td></tr>
+      <tr><td>API</td><td>Three to six core endpoints with inputs and outputs. This locks down the contract before boxes and arrows.</td><td>3 min</td></tr>
+      <tr><td>Data model</td><td>Main entities, keys, which database and why (SQL vs NoSQL, partition key).</td><td>4 min</td></tr>
+      <tr><td>High level design</td><td>Clients, load balancers, services, caches, queues, databases. Walk one request end to end.</td><td>10 min</td></tr>
+      <tr><td>Deep dives</td><td>Pick the two hardest parts (usually the interviewer will nudge you) and go deep.</td><td>12 min</td></tr>
+      <tr><td>Bottlenecks and trade offs</td><td>Single points of failure, hot keys, what breaks at 10x, what you would monitor.</td><td>5 min</td></tr>
+    </tbody>
+  </table>
+  <div class="callout note"><strong>From your notes</strong><p>Right on the first page you wrote the software version of building a city: requirements (from the customer or self researched), prioritization into phases P1, P2, P3, planning of infrastructure and estimations (storage, compute, network), the components of the system, the tech stack and how components talk, and finally detailing each component with SOLID, design patterns and OOP. Steps one to five are HLD, step six is LLD. This framework is exactly that list, compressed for a 45 minute conversation.</p></div>
+  <div class="callout tip"><strong>Interview tip</strong><p>Say the framework out loud in the first minute: "I will start by clarifying requirements, do some quick estimates, sketch the APIs and data model, then draw the high level design and dive into the hardest parts." It tells the interviewer you have a plan and it buys you their patience.</p></div>
+</section>
+
+<section class="topic" id="guesstimation">
+  <h2>Guesstimation, the way your notes teach it</h2>
+  <p class="sub">Back of the envelope math is not about being exact, it is about being in the right order of magnitude.</p>
+  <p>Your notes define guesstimation as the skill that helps you estimate the scale of the problem with quick back of the hand calculations. The process is always: state an assumption, multiply, round, and then ask "so what does this number mean for my design?" That last question is the part most people forget.</p>
+  <h3>The handful of numbers worth memorizing</h3>
+  <div class="grid2">
+    <div class="card"><h4>Seconds in a day</h4><p>86,400, round it to <strong>10<sup>5</sup></strong>. So 1 million events per day is about 12 per second, and 1 billion per day is about 12,000 per second.</p></div>
+    <div class="card"><h4>Peak factor</h4><p>Traffic is never flat. Multiply the average by <strong>2 to 5</strong> to get peak QPS. Ride sharing on Friday night or chat on New Year's Eve can spike harder.</p></div>
+    <div class="card"><h4>Powers of ten</h4><p>KB = 10<sup>3</sup>, MB = 10<sup>6</sup>, GB = 10<sup>9</sup>, TB = 10<sup>12</sup>, PB = 10<sup>15</sup> bytes. Million × KB = GB. Billion × KB = TB.</p></div>
+    <div class="card"><h4>One commodity server</h4><p>Think a few thousand to tens of thousands of simple requests per second, and roughly 100K to 1M open sockets if it only relays data.</p></div>
+  </div>
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"The per day to per second converter","hint":"Drag a slider or pick a preset",
+ "inputs":[
+  {"id":"ev","label":"Events per day","min":100000,"max":100000000000,"log":true,"value":1000000000,"format":"num"},
+  {"id":"peak","label":"Peak factor","min":1,"max":10,"step":0.5,"value":3,"unit":"×"},
+  {"id":"cap","label":"Requests one server handles per second","min":100,"max":100000,"log":true,"value":8000,"format":"num"},
+  {"id":"size","label":"Bytes stored per event","min":10,"max":1000000,"log":true,"value":1000,"format":"bytes"}
+ ],
+ "outputs":[
+  {"label":"Average per second","expr":"ev/86400","format":"num","note":"'quick rule, divide by 10^5: about '+round(ev/1e5).toLocaleString()"},
+  {"label":"Peak per second","expr":"ev/86400*peak","format":"num","tone":"amber"},
+  {"label":"Servers at peak","expr":"max(1,ceil(ev/86400*peak/cap))","format":"int","tone":"green","note":"'add headroom and redundancy on top'"},
+  {"label":"Storage per day","expr":"ev*size","format":"bytes","tone":"blue"},
+  {"label":"Storage per year","expr":"ev*size*365","format":"bytes","tone":"blue","note":"ev*size*365>1e14?'too big for one machine, shard it':'could still fit on a few machines'"}
+ ],
+ "presets":[
+  {"label":"1 million a day","values":{"ev":1000000,"peak":3,"cap":8000,"size":1000}},
+  {"label":"1 billion a day","values":{"ev":1000000000,"peak":3,"cap":8000,"size":1000}},
+  {"label":"Chat: 500 M users × 100 msgs","values":{"ev":50000000000,"peak":2.5,"cap":8000,"size":100}},
+  {"label":"Ride pings: 3 M drivers every 4 s","values":{"ev":65000000000,"peak":2,"cap":8000,"size":36}}
+ ],
+ "caption":"Notice how 1 million per day is only about 12 per second, while 1 billion per day is about 12,000. Always convert to <b>per second</b> before dividing by what one server can do."}
+</script></div>
+  <div class="callout tip"><strong>Interview tip</strong><p>Always finish an estimate with a design conclusion. "5 TB per day means 1.8 PB a year, so a single database is out of the question and I need a horizontally scalable store like Cassandra." The number is only useful if it changes a decision.</p></div>
+  <div class="callout warn"><strong>Common mistake</strong><p>Mixing per day with per second. A server handles requests per <em>second</em>, so you must convert daily volumes into QPS before dividing by server capacity. Your notes slip on this once in the Uber estimate, and we will fix it together below.</p></div>
+</section>
+
+<!-- ============ WEB CRAWLER ============ -->
+<section class="topic" id="crawler-requirements">
+  <h2>Web crawler · what and why</h2>
+  <p class="sub">An application that keeps following links until it has visited the whole web.</p>
+  <p>Your notes describe a web crawler beautifully: it is an application that scans a website for more links to other websites, starting from some basic seed URLs, and keeps going until it has finished with all the websites of the world. Google Search is the famous consumer: it stores data for all the websites and employs a distributed web crawling system to keep it fresh. The search page you see is just an index built on top of what the crawler stored.</p>
+  <h3>Where crawlers are used</h3>
+  <div class="grid2">
+    <div class="card"><h4>Search engines</h4><p>Google, Bing and friends crawl, store and index pages so search can answer instantly.</p></div>
+    <div class="card"><h4>Copyright and plagiarism detection</h4><p>Compare your content against what exists on the web.</p></div>
+    <div class="card"><h4>Data science</h4><p>Collecting large datasets for research, pricing intelligence or model training.</p></div>
+    <div class="card"><h4>Keyword based search and monitoring</h4><p>Track where a brand or topic is mentioned.</p></div>
+    <div class="card"><h4>Malware detection</h4><p>Scan pages for malicious scripts and phishing.</p></div>
+  </div>
+  <h3>Functional requirements</h3>
+  <ol>
+    <li>Scan and store data for all the websites, starting from seed URLs.</li>
+    <li>Do not store duplicate records (neither duplicate URLs nor duplicate content).</li>
+    <li>Recrawl pages periodically so stored content stays fresh (your notes: crawling multiple times updates the data stored).</li>
+  </ol>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"The requirements, acted out","hint":"Pick a scenario",
+ "width":640,"height":320,
+ "intro":"Pick a scenario above to see each requirement in action: storing pages, skipping duplicates, staying polite and keeping data fresh.",
+ "nodes":[
+  {"id":"seed","x":75,"y":140,"label":"Seed URLs","sub":"starting list","tone":"amber","w":110},
+  {"id":"cr","x":250,"y":140,"label":"Crawler","sub":"fetch, parse, follow"},
+  {"id":"st","shape":"db","x":250,"y":265,"label":"Page store","w":110,"tone":"amber"},
+  {"id":"news","shape":"cloud","x":480,"y":60,"label":"news.com","w":130,"h":52,"tone":"blue"},
+  {"id":"blog","shape":"cloud","x":480,"y":150,"label":"blog.org","w":130,"h":52,"tone":"blue"},
+  {"id":"shop","shape":"cloud","x":480,"y":240,"label":"mirror.net","w":130,"h":52,"tone":"blue"}
+ ],
+ "edges":[{"from":"seed","to":"cr"},{"from":"cr","to":"news"},{"from":"cr","to":"blog"},{"from":"cr","to":"shop"},{"from":"cr","to":"st"}],
+ "scenarios":[
+  {"label":"Scan and store","steps":[
+    {"caption":"The crawl starts from a small list of <b>seed URLs</b>.","packets":[{"from":"seed","to":"cr","label":"seeds"}]},
+    {"caption":"The crawler downloads the first page from news.com.","packets":[{"from":"cr","to":"news","label":"GET"},{"from":"news","to":"cr","label":"HTML","delay":1100}]},
+    {"caption":"The page is stored, and the links inside it point to blog.org and mirror.net.","packets":[{"from":"cr","to":"st","label":"page"}],"then":{"st":{"badge":"1 page"}}},
+    {"caption":"Following those links is how the crawler eventually reaches the whole web.","packets":[{"from":"cr","to":"blog","label":"GET"},{"from":"cr","to":"shop","label":"GET","delay":300},{"from":"blog","to":"cr","delay":1200},{"from":"shop","to":"cr","delay":1400}],"then":{"st":{"badge":"3 pages"}}}
+  ]},
+  {"label":"No duplicates","steps":[
+    {"caption":"blog.org is fetched and stored normally.","packets":[{"from":"cr","to":"blog","label":"GET"},{"from":"blog","to":"cr","label":"HTML","delay":1100},{"from":"cr","to":"st","label":"page","delay":2200}],"then":{"st":{"badge":"hash a91f"}}},
+    {"caption":"mirror.net serves the <b>same content</b> under a different URL. Its content hash matches one we already have.","set":{"shop":{"badge":"same content","badgeTone":"amber"}},"packets":[{"from":"cr","to":"shop","label":"GET"},{"from":"shop","to":"cr","label":"HTML","delay":1100}]},
+    {"caption":"So we do not store it again. Same rule for URLs: a link we have already seen is never queued twice.","packets":[{"from":"cr","to":"st","label":"dup","tone":"red","lost":true}],"then":{"cr":{"badge":"skipped","badgeTone":"red"}}}
+  ]},
+  {"label":"Impolite crawler","steps":[
+    {"caption":"A naive crawler fires request after request at news.com because it has the most links.","packets":[{"from":"cr","to":"news","count":8,"gap":160,"dur":700,"tone":"red"}],"then":{"news":{"badge":"overloaded","badgeTone":"red"}}},
+    {"caption":"The site slows down for real users, starts answering <b>429 Too Many Requests</b>, and finally blocks our IP.","set":{"news":{"down":true,"badge":"blocked you"}},"packets":[{"from":"cr","to":"news","label":"GET","lost":true}]}
+  ]},
+  {"label":"Polite crawler","steps":[
+    {"caption":"A polite crawler spreads requests across hosts and waits between requests to the same host.","packets":[{"from":"cr","to":"news","label":"1"},{"from":"cr","to":"blog","label":"2","delay":500},{"from":"cr","to":"shop","label":"3","delay":1000}]},
+    {"caption":"Only after the per host delay does news.com get its next request. Everybody stays happy and nobody blocks us.","packets":[{"from":"cr","to":"news","label":"4"},{"from":"cr","to":"blog","label":"5","delay":500}],"then":{"news":{"badge":"happy","badgeTone":"green"}}}
+  ]},
+  {"label":"Recrawl for freshness","steps":[
+    {"caption":"Last week we stored version 1 of the news.com homepage.","set":{"st":{"badge":"news v1"}}},
+    {"caption":"The site publishes new stories, so the live page is now version 2 and our copy is stale.","set":{"news":{"badge":"v2","badgeTone":"green"},"st":{"badgeTone":"amber"}}},
+    {"caption":"A scheduled recrawl fetches it again and overwrites the stored copy.","packets":[{"from":"cr","to":"news","label":"GET"},{"from":"news","to":"cr","label":"v2","delay":1100},{"from":"cr","to":"st","label":"v2","delay":2200}],"then":{"st":{"badge":"news v2","badgeTone":"green"}}}
+  ]}
+ ]}
+</script></div>
+  <h3>Non functional requirements</h3>
+  <table>
+    <thead><tr><th>Requirement</th><th>What it means here</th></tr></thead>
+    <tbody>
+      <tr><td>Security</td><td>Never execute untrusted page code on crawler hosts, sandbox parsers, protect against spider traps.</td></tr>
+      <tr><td>Highly scalable</td><td>Billions of pages, so every stage must scale horizontally.</td></tr>
+      <tr><td>Reliable</td><td>A crashed worker must not lose its URLs; work is resumable.</td></tr>
+      <tr><td>Fast</td><td>Tens of thousands of pages per second to finish a full pass in weeks, not years.</td></tr>
+      <tr><td>Polite</td><td>Do not hammer any single website. Your notes point out that otherwise their performance will decrease, and they will block you.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout tip"><strong>Interview tip</strong><p>Ask clarifying questions before anything else: HTML only or also images and video? How fresh must data be? Are we building the index too, or only the crawler? Your notes assume textual data only, which is a perfectly reasonable scope to propose.</p></div>
+</section>
+
+<section class="topic" id="crawler-estimation">
+  <h2>Web crawler · estimation</h2>
+  <p class="sub">Your notes did this one really well, so we will reuse it and add the missing throughput piece.</p>
+  <h3>Storage, straight from your notes</h3>
+  <table>
+    <thead><tr><th>Assumption</th><th>Math</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Total websites</td><td>given</td><td>1.2 billion</td></tr>
+      <tr><td>Active websites (60%)</td><td>0.6 × 1.2B</td><td>720 million</td></tr>
+      <tr><td>Average pages per site</td><td>assume 100</td><td>720M × 100 = <strong>72 billion pages</strong></td></tr>
+      <tr><td>Average page size (text only)</td><td>assume 100 KB</td><td>72 × 10<sup>9</sup> × 100 × 10<sup>3</sup> B = <strong>7.2 PB</strong></td></tr>
+      <tr><td>After 50% compression</td><td>7.2 / 2</td><td><strong>3.6 PB</strong></td></tr>
+    </tbody>
+  </table>
+  <h3>Throughput, the part interviewers will ask next</h3>
+  <p>Say we want to refresh the whole web roughly once a month.</p>
+  <pre><code>pages per second = 72 × 10^9 / (30 × 86,400)
+                 ≈ 72 × 10^9 / 2.6 × 10^6
+                 ≈ 27,800 pages/s   (call it ~30K, peak ~60K)
+
+bandwidth        = 27,800 × 100 KB ≈ 2.8 GB/s ≈ 22 Gbps inbound
+
+fetch workers    : if one worker host does ~500 pages/s (mostly waiting on network),
+                   ~60 hosts for average, ~120 to 150 with peak and headroom</code></pre>
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"Crawler estimation playground","hint":"Change any assumption",
+ "inputs":[
+  {"id":"sites","label":"Total websites","min":100000000,"max":10000000000,"log":true,"value":1200000000,"format":"num"},
+  {"id":"act","label":"Share that are active","min":10,"max":100,"step":5,"value":60,"format":"pct100"},
+  {"id":"pps","label":"Average pages per site","min":10,"max":500,"step":10,"value":100},
+  {"id":"kb","label":"Average page size","min":10,"max":1000,"step":10,"value":100,"unit":"KB"},
+  {"id":"comp","label":"Compression ratio","min":1,"max":5,"step":0.5,"value":2,"unit":"×"},
+  {"id":"days","label":"Full refresh every","min":1,"max":120,"value":30,"unit":"days"},
+  {"id":"wk","label":"Pages per second per worker","min":100,"max":2000,"step":50,"value":500}
+ ],
+ "outputs":[
+  {"label":"Pages to crawl","expr":"sites*act/100*pps","format":"num"},
+  {"label":"Raw text storage","expr":"sites*act/100*pps*kb*1000","format":"bytes","tone":"amber"},
+  {"label":"After compression","expr":"sites*act/100*pps*kb*1000/comp","format":"bytes","tone":"amber","note":"'with 3 replicas: '+round(sites*act/100*pps*kb*1000/comp*3/1e14)/10+' PB of raw disk'"},
+  {"label":"Pages per second","expr":"sites*act/100*pps/(days*86400)","format":"num","tone":"blue","note":"'peak about '+round(sites*act/100*pps/(days*86400)*2/1000)+' K per second'"},
+  {"label":"Inbound bandwidth","expr":"sites*act/100*pps/(days*86400)*kb*1000","format":"bytes","unit":"per second","tone":"blue","note":"'about '+round(sites*act/100*pps/(days*86400)*kb*8/1e6)+' Gbps'"},
+  {"label":"Fetch workers","expr":"ceil(sites*act/100*pps/(days*86400)/wk)","format":"int","tone":"green","note":"'with 2× peak and 30% headroom: '+ceil(sites*act/100*pps/(days*86400)*2/wk*1.3)"}
+ ],
+ "presets":[
+  {"label":"Your notes","values":{"sites":1200000000,"act":60,"pps":100,"kb":100,"comp":2,"days":30,"wk":500}},
+  {"label":"Weekly refresh","values":{"sites":1200000000,"act":60,"pps":100,"kb":100,"comp":2,"days":7,"wk":500}},
+  {"label":"Slow workers (100 pages/s)","values":{"sites":1200000000,"act":60,"pps":100,"kb":100,"comp":2,"days":30,"wk":100}}
+ ],
+ "caption":"With your notes' numbers: 72 billion pages, 7.2 PB raw, 3.6 PB compressed, about 28K pages per second, about 22 Gbps and roughly 60 workers on average. Try a weekly refresh and watch every throughput number jump about 4×."}
+</script></div>
+  <div class="callout info"><strong>Real world</strong><p>With replication (usually three copies) 3.6 PB becomes roughly 11 PB of raw disk. That alone tells you the content must live in a distributed file system or object store like HDFS or S3, exactly as your notes concluded: "this is again a huge amount of data which needs to be stored in a distributed manner."</p></div>
+</section>
+
+<section class="topic" id="crawler-traversal">
+  <h2>Web crawler · it is a graph traversal problem</h2>
+  <p class="sub">Pages are vertices, links are edges. Crawling is walking that graph.</p>
+  <p>Your notes draw seed URLs fanning out into URL1, URL2, URL3 and so on, and say it plainly: complex hierarchical data that looks like a graph, so this is a problem of graph traversal. Two classic algorithms walk a graph, and both eventually visit everything reachable.</p>
+  <div class="viz" data-viz="bfsdfs"><script type="application/json">
+{"title":"BFS vs DFS on the tree from your notes","hint":"Pick an algorithm, then play or step"}
+</script></div>
+  <div class="grid2">
+    <div class="card"><h4>BFS · breadth first</h4><p>Gives priority to neighbours, uses a <strong>queue</strong>. Great for closer vicinity and shortest distance in unweighted graphs. Comprehensive coverage of a site, level by level.</p></div>
+    <div class="card"><h4>DFS · depth first</h4><p>Goes deeper first, uses a <strong>stack</strong> (or recursion). The result can be at a further distance. Good for a specific, focused search on one topic, but risky on the web because of infinitely deep link chains.</p></div>
+  </div>
+  <div class="callout note"><strong>From your notes</strong><p>For comprehensive coverage of a website use BFS, for a specific search on a specific topic use DFS. For this problem we need to crawl all websites level by level, so BFS is the choice. Your BFS order 1 to 11 is spot on. Your DFS example used a slightly different tree, so I redrew DFS on the same tree above to make the comparison apples to apples.</p></div>
+  <div class="callout info"><strong>Real world</strong><p>Production crawlers use a <em>prioritized</em> BFS: the URL frontier is not one queue but many, ordered by page importance (think PageRank), freshness needs and per host politeness. Pure BFS would happily spend a week inside one giant forum.</p></div>
+</section>
+
+<section class="topic" id="crawler-design">
+  <h2>Web crawler · high level design</h2>
+  <p class="sub">Your notes' components, wired together with a queue so they scale independently.</p>
+  <figure class="svg">
+    <svg class="d" viewBox="0 0 760 330" width="760" role="img" aria-label="Web crawler architecture">
+      <defs><marker id="ar1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ah" d="M0,0L10,5L0,10z"/></marker></defs>
+      <rect class="s" x="10" y="30" width="110" height="50" rx="10"/><text x="65" y="52" text-anchor="middle" class="t">Seed URLs</text><text x="65" y="69" text-anchor="middle" class="m">files or DB</text>
+      <rect class="n" x="160" y="30" width="130" height="50" rx="8"/><text x="225" y="52" text-anchor="middle" class="t">URL Frontier</text><text x="225" y="69" text-anchor="middle" class="m">URL reader, per host queues</text>
+      <rect class="g" x="330" y="30" width="110" height="50" rx="8"/><text x="385" y="52" text-anchor="middle" class="t">Kafka</text><text x="385" y="69" text-anchor="middle" class="m">URLs to fetch</text>
+      <rect class="n" x="480" y="30" width="130" height="50" rx="8"/><text x="545" y="52" text-anchor="middle" class="t">Content Loaders</text><text x="545" y="69" text-anchor="middle" class="m">fetchers, scaled out</text>
+      <rect class="b" x="640" y="30" width="110" height="50" rx="8"/><text x="695" y="52" text-anchor="middle" class="t">DNS cache</text><text x="695" y="69" text-anchor="middle" class="m">host → IP</text>
+      <rect class="n" x="480" y="140" width="130" height="50" rx="8"/><text x="545" y="162" text-anchor="middle" class="t">Duplicate Finder</text><text x="545" y="179" text-anchor="middle" class="m">content hash, SimHash</text>
+      <rect class="s" x="640" y="140" width="110" height="50" rx="10"/><text x="695" y="162" text-anchor="middle" class="t">Content store</text><text x="695" y="179" text-anchor="middle" class="m">HDFS or S3</text>
+      <rect class="n" x="480" y="250" width="130" height="50" rx="8"/><text x="545" y="272" text-anchor="middle" class="t">URL Finder</text><text x="545" y="289" text-anchor="middle" class="m">extract and normalize</text>
+      <rect class="b" x="300" y="250" width="140" height="50" rx="8"/><text x="370" y="272" text-anchor="middle" class="t">URL filter</text><text x="370" y="289" text-anchor="middle" class="m">Bloom filter, robots.txt</text>
+      <rect class="s" x="130" y="250" width="130" height="50" rx="10"/><text x="195" y="272" text-anchor="middle" class="t">URL store</text><text x="195" y="289" text-anchor="middle" class="m">seen URLs, Redis cache</text>
+      <line x1="120" y1="55" x2="158" y2="55" marker-end="url(#ar1)"/>
+      <line x1="290" y1="55" x2="328" y2="55" marker-end="url(#ar1)"/>
+      <line x1="440" y1="55" x2="478" y2="55" marker-end="url(#ar1)"/>
+      <line x1="610" y1="55" x2="638" y2="55" marker-end="url(#ar1)"/>
+      <line x1="545" y1="80" x2="545" y2="138" marker-end="url(#ar1)"/>
+      <line x1="610" y1="165" x2="638" y2="165" marker-end="url(#ar1)"/>
+      <line x1="545" y1="190" x2="545" y2="248" marker-end="url(#ar1)"/>
+      <line x1="480" y1="275" x2="442" y2="275" marker-end="url(#ar1)"/>
+      <line x1="300" y1="275" x2="262" y2="275" marker-end="url(#ar1)"/>
+      <path class="l" d="M195,250 L195,120 L225,120 L225,82" marker-end="url(#ar1)"/>
+      <text x="205" y="115" class="m">new URLs back into the frontier</text>
+    </svg>
+    <figcaption>The crawl loop: frontier → queue → fetch → dedupe → store, then extract links and feed the frontier again.</figcaption>
+  </figure>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Follow one URL around the crawl loop","hint":"Pick a scenario",
+ "width":740,"height":330,
+ "intro":"Follow a single URL through every component. Then try the scenarios where the link was already seen, the content is a duplicate, or a fetcher crashes.",
+ "nodes":[
+  {"id":"seed","x":70,"y":55,"w":100,"label":"Seed URLs","tone":"amber"},
+  {"id":"fr","x":205,"y":55,"w":120,"label":"URL Frontier","sub":"per host queues"},
+  {"id":"kf","shape":"queue","x":345,"y":55,"w":100,"label":"Kafka","sub":"URLs to fetch","tone":"green"},
+  {"id":"ld","x":485,"y":55,"w":120,"label":"Content Loader","sub":"fetchers"},
+  {"id":"dns","x":655,"y":55,"w":100,"label":"DNS cache","sub":"host → IP","tone":"blue"},
+  {"id":"web","shape":"cloud","x":655,"y":168,"w":110,"h":50,"label":"The web","tone":"blue"},
+  {"id":"dup","x":485,"y":168,"w":130,"label":"Duplicate Finder","sub":"hash, SimHash"},
+  {"id":"cs","shape":"db","x":655,"y":280,"w":110,"label":"Content store","tone":"amber"},
+  {"id":"uf","x":485,"y":280,"w":120,"label":"URL Finder","sub":"extract, normalize"},
+  {"id":"fl","x":340,"y":280,"w":120,"label":"URL filter","sub":"Bloom, robots.txt","tone":"blue"},
+  {"id":"us","shape":"db","x":205,"y":280,"w":100,"label":"URL store","tone":"amber"}
+ ],
+ "edges":[
+  {"from":"seed","to":"fr"},{"from":"fr","to":"kf"},{"from":"kf","to":"ld"},
+  {"from":"ld","to":"dns","both":true},{"from":"ld","to":"web","label":"GET","both":true},
+  {"from":"ld","to":"dup"},{"from":"dup","to":"cs"},{"from":"dup","to":"uf"},
+  {"from":"uf","to":"fl"},{"from":"fl","to":"us"},{"from":"us","to":"fr","label":"new URLs"}
+ ],
+ "scenarios":[
+  {"label":"New URL, new content","steps":[
+    {"caption":"Seed URLs prime the <b>frontier</b>, which decides what to crawl next and publishes it to <b>Kafka</b>.","seq":true,"packets":[{"from":"seed","to":"fr","label":"seed"},{"from":"fr","to":"kf","label":"url"}]},
+    {"caption":"A <b>content loader</b> consumes the URL and resolves the host through the <b>DNS cache</b>, which saves a slow lookup on every page.","seq":true,"packets":[{"from":"kf","to":"ld","label":"url"},{"from":"ld","to":"dns","label":"host"},{"from":"dns","to":"ld","label":"IP"}]},
+    {"caption":"It downloads the page. This network wait is the slow part, which is why loaders scale out.","seq":true,"packets":[{"from":"ld","to":"web","label":"GET"},{"from":"web","to":"ld","label":"HTML"}]},
+    {"caption":"The <b>duplicate finder</b> hashes the content, sees it is new, and stores it.","seq":true,"packets":[{"from":"ld","to":"dup","label":"page"},{"from":"dup","to":"cs","label":"store"}],"then":{"cs":{"badge":"+1 page"}}},
+    {"caption":"The <b>URL finder</b> extracts and normalizes links. The <b>filter</b> drops ones already seen or blocked by robots.txt.","packets":[{"from":"dup","to":"uf","label":"page"},{"from":"uf","to":"fl","label":"links","count":3,"gap":250,"delay":1100}]},
+    {"caption":"Brand new URLs are recorded and fed back into the frontier, and the loop continues forever.","seq":true,"packets":[{"from":"fl","to":"us","label":"new"},{"from":"us","to":"fr","label":"enqueue"}],"then":{"fr":{"badge":"+2 URLs"}}}
+  ]},
+  {"label":"Link already seen","steps":[
+    {"caption":"A page links back to a URL we crawled yesterday.","packets":[{"from":"uf","to":"fl","label":"old link"}]},
+    {"caption":"The Bloom filter says <b>maybe seen</b>, so the link is dropped right here and never reaches the frontier again.","set":{"fl":{"badge":"seen","badgeTone":"red"}},"packets":[{"from":"fl","to":"us","label":"old link","tone":"red","lost":true}]}
+  ]},
+  {"label":"Duplicate content","steps":[
+    {"caption":"A mirror site serves a page that is word for word a copy of one we stored.","seq":true,"packets":[{"from":"ld","to":"web","label":"GET"},{"from":"web","to":"ld","label":"HTML"},{"from":"ld","to":"dup","label":"page"}]},
+    {"caption":"The content hash matches an existing fingerprint, so nothing new is written to storage.","set":{"dup":{"badge":"hash match","badgeTone":"red"}},"packets":[{"from":"dup","to":"cs","label":"copy","tone":"red","lost":true}]}
+  ]},
+  {"label":"Fetcher crashes","steps":[
+    {"caption":"A loader takes a URL from Kafka and starts downloading.","packets":[{"from":"kf","to":"ld","label":"url"}]},
+    {"caption":"It crashes before storing the page. Its Kafka offset was <b>not committed</b>, so the URL is not lost.","set":{"ld":{"down":true}},"packets":[{"from":"ld","to":"web","label":"GET","lost":true,"tone":"red"}]},
+    {"caption":"Another worker in the same consumer group takes over the partition and gets the same URL again. Offsets are committed only after the page is stored.","set":{"ld":{"down":false,"badge":"worker 2","badgeTone":"green"}},"seq":true,"packets":[{"from":"kf","to":"ld","label":"url again"},{"from":"ld","to":"web","label":"GET"},{"from":"web","to":"ld","label":"HTML"}]}
+  ]}
+ ]}
+</script></div>
+  <h3>Components, one by one</h3>
+  <ol>
+    <li><strong>Seed URLs.</strong> A starting list stored as files or in a database. Small, so a single instance URL reader is fine at the start, as your notes say.</li>
+    <li><strong>URL reader / URL frontier.</strong> Reads URLs from a fast read and write cache (Redis in your notes) and decides what to crawl next. In a mature design it holds per host queues and priorities.</li>
+    <li><strong>Content loader (fetcher).</strong> Reads the content for each URL. It does a DNS lookup to turn the URL into an IP address, then downloads the page. Your notes call this the biggest player, and adding a DNS cache here improves the speed of the whole system.</li>
+    <li><strong>Duplicate finder service.</strong> Checks whether the content is a duplicate. If not, sends it to stable storage.</li>
+    <li><strong>URL finder.</strong> Parses the page, extracts new URLs and pushes or publishes them back to the cache so the loop continues.</li>
+    <li><strong>Storage.</strong> Distributed storage for the raw and compressed pages, plus a metadata DB (URL, hash, last crawl time, status).</li>
+  </ol>
+  <h3>APIs between internal services</h3>
+  <pre><code>enqueueUrls(urls[], priority)          // URL finder → frontier
+nextBatch(workerId, maxUrls) → urls[]  // fetcher pulls work
+storePage(url, contentHash, blobRef, fetchedAt)
+isSeen(url) → bool                     // Bloom filter check</code></pre>
+  <h3>Data model</h3>
+  <table>
+    <thead><tr><th>Store</th><th>Key</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>url_metadata (Cassandra or Bigtable)</td><td>hash(normalized URL)</td><td>url, host, last_crawled_at, content_hash, status, priority</td></tr>
+      <tr><td>content_hashes</td><td>content fingerprint</td><td>first URL that had it</td></tr>
+      <tr><td>Blob store (HDFS or S3)</td><td>blob id</td><td>compressed page bytes</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="topic" id="crawler-deep-dive">
+  <h2>Web crawler · deep dives and scaling</h2>
+  <p class="sub">Your notes found the real bottlenecks. Here is how to fix each one.</p>
+  <div class="callout note"><strong>From your notes</strong><p>Challenges: (1) the cache will hold a huge number of URLs, (2) scaling issues arise because the URL reader produces URLs faster than the content loader can read pages, since reading content is the slow operation, and (3) because the services talk synchronously, this will ultimately lead to cascading failure. Solutions: add a messaging queue like Kafka, horizontally scale the content loader, and have the content loader consume from Kafka.</p></div>
+  <h3>1 · Decoupling with a queue</h3>
+  <p>This is the heart of it. The URL reader is fast, the content loader is slow (network bound). If they are wired synchronously, the fast one waits on the slow one, requests pile up, timeouts cascade and the whole thing falls over. Put Kafka in the middle and suddenly each side runs at its own pace. Need more throughput? Add more content loader instances to the same consumer group, and Kafka spreads partitions across them.</p>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Fast reader, slow loader: with and without Kafka","hint":"Pick a scenario",
+ "width":640,"height":300,
+ "intro":"The URL reader produces work much faster than loaders can download pages. Compare wiring them directly with putting Kafka in between.",
+ "nodes":[
+  {"id":"rd","x":80,"y":150,"w":110,"label":"URL Reader","sub":"fast, in memory"},
+  {"id":"kf","shape":"queue","x":290,"y":150,"w":130,"label":"Kafka topic","sub":"keyed by host","tone":"green"},
+  {"id":"l1","x":520,"y":65,"w":120,"label":"Loader 1","sub":"network bound","tone":"blue"},
+  {"id":"l2","x":520,"y":150,"w":120,"label":"Loader 2","sub":"network bound","tone":"blue"},
+  {"id":"l3","x":520,"y":235,"w":120,"label":"Loader 3","sub":"network bound","tone":"blue","hidden":true}
+ ],
+ "edges":[
+  {"from":"rd","to":"kf"},{"from":"kf","to":"l1"},{"from":"kf","to":"l2"},{"from":"kf","to":"l3"},
+  {"from":"rd","to":"l2","curve":-70,"hidden":true,"label":"sync call","tone":"red"}
+ ],
+ "scenarios":[
+  {"label":"Kafka in between","steps":[
+    {"caption":"The reader publishes URLs as fast as it likes. Kafka simply stores them on disk.","packets":[{"from":"rd","to":"kf","count":8,"gap":150,"dur":600}],"then":{"kf":{"badge":"8 waiting"}}},
+    {"caption":"Each loader pulls at its own pace. A slow download only slows that one loader, never the reader.","packets":[{"from":"kf","to":"l1","count":2,"gap":900,"dur":900},{"from":"kf","to":"l2","count":2,"gap":900,"dur":900,"delay":300}],"then":{"kf":{"badge":"4 waiting"}}},
+    {"caption":"Need more throughput? Start <b>Loader 3</b> in the same consumer group. Kafka rebalances partitions and the backlog drains faster.","set":{"l3":{"hidden":false,"badge":"new","badgeTone":"green"}},"packets":[{"from":"kf","to":"l1","dur":900},{"from":"kf","to":"l2","dur":900,"delay":200},{"from":"kf","to":"l3","count":2,"gap":500,"dur":900,"delay":400}],"then":{"kf":{"badge":"0 waiting"}}}
+  ]},
+  {"label":"Synchronous calls","steps":[
+    {"caption":"Without a queue the reader calls a loader directly and waits for each answer.","set":{"kf":{"hidden":true},"l1":{"hidden":true}},"edgeSet":{"rd>l2":{"hidden":false}},"packets":[{"from":"rd","to":"l2","count":6,"gap":180,"dur":700,"tone":"red"}],"then":{"l2":{"badge":"6 in flight","badgeTone":"amber"}}},
+    {"caption":"Downloads take seconds, so requests pile up, threads run out and the loader stops responding.","set":{"l2":{"down":true,"badge":"overloaded"}},"packets":[{"from":"rd","to":"l2","count":3,"gap":180,"dur":700,"tone":"red","lost":true}]},
+    {"caption":"The reader's calls now time out and its own threads are stuck waiting. That is the <b>cascading failure</b> your notes warned about.","set":{"rd":{"tone":"red","badge":"timeouts","badgeTone":"red"}}}
+  ]},
+  {"label":"Loader crashes","steps":[
+    {"caption":"Two loaders are consuming. Loader 2 is halfway through a page.","packets":[{"from":"kf","to":"l1","dur":900},{"from":"kf","to":"l2","dur":900,"label":"url 42"}]},
+    {"caption":"Loader 2 dies before it commits its offset.","set":{"l2":{"down":true}}},
+    {"caption":"Kafka hands its partitions to Loader 1, which re reads from the last committed offset, so <b>url 42</b> is fetched again and nothing is lost.","packets":[{"from":"kf","to":"l1","label":"url 42","dur":900},{"from":"kf","to":"l1","dur":900,"delay":700}],"then":{"l1":{"badge":"took over","badgeTone":"green"}}}
+  ]}
+ ]}
+</script></div>
+  <div class="callout fix"><strong>Correction to your notes</strong><p>Kafka guarantees ordering only <em>within a partition</em>, not across a whole topic. For a crawler that is actually a feature: partition the URL topic by hostname, so all URLs for one site land on one partition and one consumer. That gives you politeness almost for free, because only one worker talks to a given site at a time.</p></div>
+  <h3>2 · Politeness</h3>
+  <ul>
+    <li>Fetch and respect <code>robots.txt</code> per host, and cache it.</li>
+    <li>Keep one queue per host (or per partition of hosts) with a delay between requests, often a second or more.</li>
+    <li>Back off on 429 and 503 responses and on slow responses.</li>
+  </ul>
+  <div class="viz" data-viz="frontier"><script type="application/json">
+{"title":"URL frontier: one shared queue vs per host queues","hint":"Switch mode, drag the delay, press play"}
+</script></div>
+  <h3>3 · Not crawling the same URL twice</h3>
+  <p>Storing 72 billion URLs in Redis just to answer "have I seen this?" is expensive. A <strong>Bloom filter</strong> answers that in a few bits per URL. It can say "maybe seen" by mistake (false positive) but never "not seen" when it was seen. At around 10 bits per URL with a 1% false positive rate, 72 billion URLs need about 90 GB, which shards nicely across a few machines. Normalize URLs first (lower case host, strip fragments, sort query params) or you will see the same page under ten names.</p>
+  <div class="viz" data-viz="bloom"><script type="application/json">
+{"title":"Bloom filter: have we seen this URL?","hint":"Add URLs, then check some"}
+</script></div>
+  <h3>4 · Not storing the same content twice</h3>
+  <p>Hash the page body (MD5 or SHA 256) for exact duplicates. For near duplicates, mirrors that differ only by an ad or a timestamp, use <strong>SimHash</strong> fingerprints and treat pages whose fingerprints differ in only a few bits as duplicates.</p>
+  <h3>5 · Caching and storage</h3>
+  <div class="grid2">
+    <div class="card"><h4>In memory cache</h4><p>Cleaned after every restart. Example: Memcached. Good for the DNS cache and robots.txt cache.</p></div>
+    <div class="card"><h4>Persistent cache</h4><p>Remains even after restart. Example: Redis with persistence. Good for the hot URL frontier and latest data.</p></div>
+  </div>
+  <p>Your notes add that HDFS and cloud object stores are great for size but have slow I/O, so the strategies are partitioning (split data across machines) and caching (fast reads of hot and latest data).</p>
+  <h3>6 · Freshness and recrawl</h3>
+  <p>Not every page changes at the same rate. News homepages change every minute, an old blog post never. Track how often each page changed on past crawls and schedule recrawls adaptively. Use <code>If-Modified-Since</code> and ETags to skip unchanged pages cheaply.</p>
+  <h3>7 · Lambda and serverless</h3>
+  <p>Your notes mention serverless functions for intermittent or low compute work, "when there is time to take rest". In a crawler that fits side jobs like thumbnail generation or periodic sitemap ingestion, not the hot fetching path, which runs 24/7.</p>
+  <h3>Traps and failures</h3>
+  <ul>
+    <li><strong>Spider traps:</strong> calendars and generated URLs that go on forever. Cap URL length and depth per host.</li>
+    <li><strong>Worker crash:</strong> Kafka offsets are committed only after the page is stored, so another worker picks the URL up again.</li>
+    <li><strong>Malicious pages:</strong> parse in sandboxes with size and time limits.</li>
+  </ul>
+  <div class="callout tip"><strong>Interview tip</strong><p>The phrase interviewers love here is "the fetcher is I/O bound, so I decouple it with a queue and scale it horizontally, and I partition by host to enforce politeness." That one sentence covers three of their favourite follow ups.</p></div>
+</section>
+
+<!-- ============ UBER ============ -->
+<section class="topic" id="uber-requirements">
+  <h2>Ride sharing app · requirements</h2>
+  <p class="sub">Two kinds of users, one real time marketplace.</p>
+  <p>Designing Uber or Ola is a favourite because it mixes real time location streaming, geospatial search, matching, and strongly consistent trip state. Your notes split the functional requirements by who uses them, which is a lovely habit.</p>
+  <div class="grid2">
+    <div class="card"><h4>Rider perspective</h4><p>1. Book a cab<br>2. See ETA of the cab arrival<br>3. Cancel the cab<br>4. See details of the ongoing ride</p></div>
+    <div class="card"><h4>Driver perspective</h4><p>5. Get notified of a new booking<br>6. Accept or reject a booking<br>7. Update location very frequently<br>8. See details of the ongoing trip</p></div>
+  </div>
+  <h3>Non functional requirements</h3>
+  <ul>
+    <li><strong>Real time updates</strong> for location and trip state.</li>
+    <li><strong>Highly available with eventual consistency</strong> for things like driver positions on the map.</li>
+    <li><strong>Scalable</strong>, especially during peak hours.</li>
+    <li><strong>Reliable</strong>, no lost bookings, no double charges.</li>
+  </ul>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"CAP per feature: map dots vs bookings","hint":"Pick a scenario",
+ "width":640,"height":310,
+ "intro":"Two features of the same app with opposite needs. Try both scenarios.",
+ "nodes":[
+  {"id":"r1","shape":"user","x":70,"y":70,"label":"Rider Asha"},
+  {"id":"r2","shape":"user","x":70,"y":215,"label":"Rider Ben"},
+  {"id":"loc","shape":"db","x":330,"y":70,"w":130,"label":"Location cache","tone":"blue"},
+  {"id":"dr","shape":"user","x":560,"y":70,"label":"Driver Ravi"},
+  {"id":"trip","x":250,"y":215,"w":130,"label":"Trip Service","sub":"conditional write"},
+  {"id":"db","shape":"db","x":470,"y":215,"w":140,"label":"Trip store","tone":"amber"}
+ ],
+ "edges":[
+  {"from":"dr","to":"loc","label":"ping every 4 s"},{"from":"loc","to":"r1","label":"map dots"},
+  {"from":"r1","to":"trip"},{"from":"r2","to":"trip"},{"from":"trip","to":"db","label":"if REQUESTED"}
+ ],
+ "scenarios":[
+  {"label":"Map dots · AP is fine","steps":[
+    {"caption":"Ravi's phone pings his position every 4 seconds into an in memory location cache.","packets":[{"from":"dr","to":"loc","count":3,"gap":500,"label":"lat,lng"}]},
+    {"caption":"Asha's map reads from a replica that is a few seconds behind. Her dot for Ravi is slightly stale.","packets":[{"from":"loc","to":"r1","label":"dots"}],"then":{"r1":{"badge":"3 s stale","badgeTone":"amber"}}},
+    {"caption":"Nobody is harmed and the next ping fixes it. So here we choose <b>availability</b> and low latency over strict consistency.","packets":[{"from":"dr","to":"loc","label":"lat,lng"},{"from":"loc","to":"r1","label":"dots","delay":1100}],"then":{"r1":{"badge":"fresh","badgeTone":"green"}}}
+  ]},
+  {"label":"Booking · must be CP","steps":[
+    {"caption":"Asha and Ben both tap Book and both requests want Ravi, at the same moment.","packets":[{"from":"r1","to":"trip","label":"book Ravi"},{"from":"r2","to":"trip","label":"book Ravi"}]},
+    {"caption":"Both try the same <b>conditional write</b> on the trip store. Only the first one finds the state still REQUESTED.","packets":[{"from":"trip","to":"db","label":"Asha","dur":900},{"from":"trip","to":"db","label":"Ben","dur":1300,"tone":"red","lost":true}],"then":{"db":{"badge":"Ravi → Asha","badgeTone":"green"}}},
+    {"caption":"Asha is confirmed. Ben is told the car is taken and matching tries another driver. One car, one rider, always: that is <b>consistency</b>.","packets":[{"from":"trip","to":"r1","label":"confirmed","tone":"green"},{"from":"trip","to":"r2","label":"taken","tone":"red"}],"then":{"r1":{"badge":"confirmed","badgeTone":"green"},"r2":{"badge":"retrying","badgeTone":"amber"}}}
+  ]}
+ ]}
+</script></div>
+  <div class="callout warn"><strong>Common mistake</strong><p>Saying "the whole system is eventually consistent". Driver dots on the map can be a few seconds stale, sure. But the assignment of a driver to a trip must be strongly consistent, otherwise two riders get the same car. Call out the split explicitly: AP for location, CP for trip and payment state. That is CAP applied per feature, just like your notes did with Swiggy's landing page versus booking.</p></div>
+</section>
+
+<section class="topic" id="uber-estimation">
+  <h2>Ride sharing app · estimation, corrected</h2>
+  <p class="sub">Your notes have the right structure. A few numbers needed a second look.</p>
+  <h3>Assumptions from your notes</h3>
+  <table>
+    <thead><tr><th></th><th>Total</th><th>Daily active</th></tr></thead>
+    <tbody>
+      <tr><td>Riders</td><td>500 million</td><td>20 million</td></tr>
+      <tr><td>Drivers</td><td>5 million</td><td>3 million</td></tr>
+      <tr><td>Trips per day</td><td colspan="2">20 million</td></tr>
+    </tbody>
+  </table>
+  <h3>Storage</h3>
+  <pre><code>Riders   500 × 10^6 × 1 KB              = 500 GB
+         growth 50,000/day × 1 KB        = 50 MB/day → 18.25 GB/year
+         after one year                  ≈ 518 GB          ✓ notes correct
+
+Drivers  growth 500/day × 1 KB           = 500 KB/day → ~182 MB/year
+         notes' base of 3 GB             → ~3.2 GB after a year
+         (strictly, 5 M drivers × 1 KB   = 5 GB base → ~5.2 GB)
+
+Trips    20 × 10^6 × 100 B               = 2 GB/day → 730 GB/year   ✓</code></pre>
+  <div class="callout fix"><strong>Correction to your notes</strong><p>Driver growth: 500 drivers × 1 KB is 500 KB per day, so a year adds 365 × 0.5 MB ≈ 182 MB, not 1,825 MB. Starting from your 3 GB base, the total is about <strong>3.2 GB</strong>, not 4.8 GB. (Also note your notes used 3 million for the base, which is the daily active count; all 5 million drivers have profiles, so 5 GB is the stricter base. Either way, tiny.)</p></div>
+  <h3>Throughput</h3>
+  <pre><code>Trip creation    20 × 10^6 / 86,400   ≈ 230 trips/s average
+                 × peak factor 3      ≈ 700 trips/s at peak
+Trip bandwidth   230 × 100 B          ≈ 23 KB/s
+
+Location pings   3 × 10^6 drivers, one ping every 4 s
+                 = 750,000 writes/s  (!!)
+Payload          36 B × 3 × 10^6      = 108 MB per 4 s ≈ 27 MB/s</code></pre>
+  <div class="callout fix"><strong>Correction to your notes</strong><p>Two small arithmetic slips: 230 trips per second × 100 bytes is about <strong>23 KB/s</strong>, not 2.3 KB/s. And 108 MB every 4 seconds is <strong>27 MB/s</strong>, not 24.5 MB/s. Neither changes the design, but interviewers do check arithmetic.</p></div>
+  <h3>How many servers?</h3>
+  <div class="callout fix"><strong>Correction to your notes</strong><p>The notes divide 20 million rides <em>per day</em> by 8,000 requests a server handles <em>per second</em> to get 2,500 servers. Those units do not match. Redo it in requests per second, and notice that location pings, not trip bookings, dominate the load:</p></div>
+  <pre><code>location writes       750,000 /s average, ~1.5 M/s at peak (×2)
+trip + other APIs     ~700 /s trips, plus status polls, ETA, fares → say ~20,000 /s peak
+total peak QPS        ≈ 1.5 M/s
+
+servers at 8,000 req/s each  ≈ 1.5 × 10^6 / 8 × 10^3 ≈ 190
+with 50% headroom and multi zone redundancy → ~300 application servers
+
+WebSocket gateways    ~3 M drivers + a few M riders connected
+                      at ~100K sockets per box → ~50 to 60 boxes, ~100 for redundancy</code></pre>
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"Ride sharing estimation, with the corrected units","hint":"Drag the sliders",
+ "inputs":[
+  {"id":"drv","label":"Drivers online","min":100000,"max":10000000,"log":true,"value":3000000,"format":"num"},
+  {"id":"iv","label":"Seconds between pings","min":1,"max":30,"value":4,"unit":"s"},
+  {"id":"pay","label":"Bytes per ping","min":10,"max":200,"value":36,"unit":"B"},
+  {"id":"trips","label":"Trips per day","min":1000000,"max":100000000,"log":true,"value":20000000,"format":"num"},
+  {"id":"pk","label":"Peak factor for pings","min":1,"max":5,"step":0.5,"value":2,"unit":"×"},
+  {"id":"cap","label":"Requests per server per second","min":1000,"max":50000,"log":true,"value":8000,"format":"num"}
+ ],
+ "outputs":[
+  {"label":"Location writes","expr":"drv/iv","format":"num","unit":"per s","tone":"red","note":"'peak about '+(drv/iv*pk>=1e6?round(drv/iv*pk/1e5)/10+' M':round(drv/iv*pk/1e3)+' K')+' per second'"},
+  {"label":"Ping bandwidth","expr":"drv*pay/iv","format":"bytes","unit":"per s","tone":"red"},
+  {"label":"Trip creation","expr":"trips/86400","format":"num","unit":"per s","note":"'peak at 3×: about '+round(trips/86400*3)+' per second'"},
+  {"label":"Trip storage per year","expr":"trips*100*365","format":"bytes","tone":"amber","note":"'at 100 B per trip'"},
+  {"label":"Peak QPS, all paths","expr":"drv/iv*pk+20000","format":"num","note":"'pings plus about 20 K of other APIs'"},
+  {"label":"App servers","expr":"ceil((drv/iv*pk+20000)/cap)","format":"int","tone":"green","note":"'with 50% headroom: about '+ceil((drv/iv*pk+20000)/cap*1.5)"}
+ ],
+ "presets":[
+  {"label":"Corrected notes","values":{"drv":3000000,"iv":4,"pay":36,"trips":20000000,"pk":2,"cap":8000}},
+  {"label":"Ping every 10 s","values":{"drv":3000000,"iv":10,"pay":36,"trips":20000000,"pk":2,"cap":8000}},
+  {"label":"New Year's Eve","values":{"drv":5000000,"iv":4,"pay":36,"trips":40000000,"pk":3,"cap":8000}}
+ ],
+ "caption":"Change the trip count and the server number barely moves. Change the ping interval and it swings wildly. That is the proof that <b>location pings</b> drive the design."}
+</script></div>
+  <div class="viz" data-viz="bars"><script type="application/json">
+{"title":"Where the load really comes from","items":[
+  {"label":"Location pings, peak","value":1500000,"display":"1.5 M/s","tone":"red"},
+  {"label":"Location pings, average","value":750000,"display":"750 K/s","tone":"red"},
+  {"label":"Other APIs at peak","value":20000,"display":"~20 K/s","tone":"amber"},
+  {"label":"Trip creation, peak","value":700,"display":"700/s","tone":"blue"},
+  {"label":"Trip creation, average","value":230,"display":"230/s","tone":"blue"}
+ ],
+ "log":true,
+ "caption":"Switch to linear scale: the trip bars all but disappear next to the ping bars."}
+</script></div>
+  <div class="callout tip"><strong>Interview tip</strong><p>The most impressive line here is "the read and write volume is dominated by location pings, so the location path is the part I need to design most carefully." It shows you used the numbers to find the bottleneck.</p></div>
+</section>
+
+<section class="topic" id="uber-api-data">
+  <h2>Ride sharing app · APIs and data model</h2>
+  <p class="sub">Name the contracts before drawing boxes.</p>
+  <h3>APIs</h3>
+  <pre><code>POST /rides                 {riderId, pickup{lat,lng}, drop{lat,lng}, rideType}
+                            → {rideId, estimatedFare, etaSeconds}
+DELETE /rides/{rideId}      cancel by rider or driver
+GET /rides/{rideId}         status, driver, car, live ETA
+POST /drivers/{id}/location {lat, lng, heading, ts}   // over WebSocket in practice
+POST /rides/{rideId}/accept {driverId}                // first accept wins
+POST /rides/{rideId}/complete</code></pre>
+  <div class="callout note"><strong>From your notes</strong><p>You named the key APIs exactly: <code>requestRide</code> called by the user on the Request Accepting Service, <code>findNearbyDrivers(lat, long)</code> on the Driver Locator Service, and <code>updateDriverLocation</code> called by the driver on the Location Manager.</p></div>
+  <h3>Data model</h3>
+  <table>
+    <thead><tr><th>Entity</th><th>Store</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Rider, Driver, Vehicle profiles</td><td>SQL (MySQL or Postgres), sharded by user id</td><td>Structured, relational, low write rate</td></tr>
+      <tr><td>Trip (id, rider, driver, state, fare, timestamps)</td><td>Strongly consistent store: SQL or Spanner</td><td>State machine must never fork; payments depend on it</td></tr>
+      <tr><td>Live driver location</td><td>Redis (in memory), keyed by driver id plus geo index</td><td>750K writes/s, only latest value matters</td></tr>
+      <tr><td>Location history and trip trace</td><td>Cassandra, partition key (driver_id, day)</td><td>Huge write volume, append only, time ordered</td></tr>
+    </tbody>
+  </table>
+  <p>The trip is a little state machine: <code>REQUESTED → DRIVER_ASSIGNED → DRIVER_ARRIVED → IN_PROGRESS → COMPLETED</code>, with <code>CANCELLED</code> reachable from the early states. Every transition is a conditional write ("move to ASSIGNED only if currently REQUESTED"), which is how you guarantee one car per ride.</p>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"The trip state machine","hint":"Pick a scenario",
+ "width":720,"height":300,
+ "intro":"Every arrow is a conditional write on the trip row. Try a normal trip, a cancellation, and two drivers racing to accept.",
+ "nodes":[
+  {"id":"rq","x":70,"y":80,"w":110,"label":"Requested","tone":"blue"},
+  {"id":"as","x":210,"y":80,"w":110,"label":"Driver\nassigned","dim":true},
+  {"id":"ar","x":350,"y":80,"w":110,"label":"Driver\narrived","dim":true},
+  {"id":"ip","x":490,"y":80,"w":110,"label":"In progress","dim":true},
+  {"id":"co","x":640,"y":80,"w":110,"label":"Completed","tone":"green","dim":true},
+  {"id":"ca","x":210,"y":215,"w":110,"label":"Cancelled","tone":"red","dim":true},
+  {"id":"da","shape":"user","x":470,"y":215,"label":"Driver A"},
+  {"id":"db","shape":"user","x":620,"y":215,"label":"Driver B"}
+ ],
+ "edges":[
+  {"from":"rq","to":"as"},{"from":"as","to":"ar"},{"from":"ar","to":"ip"},{"from":"ip","to":"co"},
+  {"from":"rq","to":"ca","dashed":true},{"from":"as","to":"ca","dashed":true},{"from":"ar","to":"ca","dashed":true}
+ ],
+ "scenarios":[
+  {"label":"Normal trip","steps":[
+    {"caption":"The rider books. A trip row is created in state <code>REQUESTED</code>.","set":{"rq":{"hl":true,"badge":"now"}}},
+    {"caption":"A driver accepts: <code>UPDATE trip SET state=ASSIGNED WHERE id=42 AND state=REQUESTED</code>.","set":{"rq":{"hl":false,"badge":""},"as":{"dim":false,"hl":true,"badge":"now"}},"packets":[{"from":"rq","to":"as"}]},
+    {"caption":"The driver reaches the pickup point.","set":{"as":{"hl":false,"badge":""},"ar":{"dim":false,"hl":true,"badge":"now"}},"packets":[{"from":"as","to":"ar"}]},
+    {"caption":"The rider gets in and the trip starts. Location pings now also become the trip trace.","set":{"ar":{"hl":false,"badge":""},"ip":{"dim":false,"hl":true,"badge":"now"}},"packets":[{"from":"ar","to":"ip"}]},
+    {"caption":"Drop off. The fare that was locked at request time is charged with an idempotency key.","set":{"ip":{"hl":false,"badge":""},"co":{"dim":false,"hl":true,"badge":"paid"}},"packets":[{"from":"ip","to":"co"}]}
+  ]},
+  {"label":"Rider cancels","steps":[
+    {"caption":"The trip is requested and a driver is assigned.","set":{"as":{"dim":false,"hl":true,"badge":"now"}},"packets":[{"from":"rq","to":"as"}]},
+    {"caption":"The rider changes their mind. <code>CANCELLED</code> is reachable only from the early states, never once the trip is in progress.","set":{"as":{"hl":false,"badge":""},"ca":{"dim":false,"hl":true,"badge":"now"}},"packets":[{"from":"as","to":"ca","tone":"red"}]}
+  ]},
+  {"label":"Two drivers accept at once","steps":[
+    {"caption":"An offer timed out at Driver A and moved to Driver B. Now both tap Accept within the same 100 ms.","set":{"rq":{"hl":true,"badge":"now"}}},
+    {"caption":"Both send the same conditional write. B's arrives first and flips the state to ASSIGNED.","packets":[{"from":"db","to":"as","label":"accept","tone":"green","dur":900},{"from":"da","to":"as","label":"accept","tone":"red","dur":1400,"lost":true}],"then":{"rq":{"hl":false,"badge":""},"as":{"dim":false,"hl":true,"badge":"driver B"}}},
+    {"caption":"A's write finds the state is no longer REQUESTED, so it matches zero rows. A gets <b>ride already taken</b>. No double booking is possible.","set":{"da":{"badge":"ride taken","badgeTone":"red"},"db":{"badge":"go to pickup","badgeTone":"green"}}}
+  ]}
+ ]}
+</script></div>
+</section>
+
+<section class="topic" id="uber-hld">
+  <h2>Ride sharing app · high level design</h2>
+  <p class="sub">WebSockets in front, separated services behind.</p>
+  <p>Your notes reason it out perfectly. Option one is to club all services together, a monolith. But driver locating, trip management, location updates, matching and ETA calculation have very different functionality and very different load, so <strong>SOA should be used</strong>. And HTTP is a poor fit for the location stream because it needs two way, long lived connections, so riders and drivers connect over <strong>WebSockets</strong> (socket.io in the notes), with load balancers in front because there are lots of users and drivers.</p>
+  <figure class="svg">
+    <svg class="d" viewBox="0 0 780 380" width="780" role="img" aria-label="Ride sharing architecture">
+      <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ah" d="M0,0L10,5L0,10z"/></marker></defs>
+      <rect class="b" x="10" y="60" width="90" height="44" rx="8"/><text x="55" y="87" text-anchor="middle" class="t">Rider app</text>
+      <rect class="b" x="10" y="250" width="90" height="44" rx="8"/><text x="55" y="277" text-anchor="middle" class="t">Driver app</text>
+      <rect class="g" x="130" y="150" width="70" height="60" rx="8"/><text x="165" y="178" text-anchor="middle" class="t">LB</text><text x="165" y="195" text-anchor="middle" class="m">L4/L7</text>
+      <rect class="n" x="230" y="140" width="110" height="80" rx="8"/><text x="285" y="170" text-anchor="middle" class="t">WebSocket</text><text x="285" y="187" text-anchor="middle" class="t">gateways</text><text x="285" y="205" text-anchor="middle" class="m">+ API gateway</text>
+      <rect class="z" x="370" y="10" width="400" height="360" rx="14"/><text x="385" y="30" class="m">Ride platform (services)</text>
+      <rect class="n" x="390" y="45" width="160" height="44" rx="8"/><text x="470" y="72" text-anchor="middle">Request Accepting</text>
+      <rect class="n" x="390" y="105" width="160" height="44" rx="8"/><text x="470" y="132" text-anchor="middle">Matching / Dispatch</text>
+      <rect class="n" x="390" y="165" width="160" height="44" rx="8"/><text x="470" y="192" text-anchor="middle">Driver Locator</text>
+      <rect class="n" x="390" y="225" width="160" height="44" rx="8"/><text x="470" y="252" text-anchor="middle">Location Manager</text>
+      <rect class="n" x="390" y="285" width="160" height="44" rx="8"/><text x="470" y="312" text-anchor="middle">ETA Service</text>
+      <rect class="n" x="580" y="45" width="170" height="44" rx="8"/><text x="665" y="72" text-anchor="middle">Trip Management</text>
+      <rect class="n" x="580" y="105" width="170" height="44" rx="8"/><text x="665" y="132" text-anchor="middle">Pricing and Payments</text>
+      <rect class="n" x="580" y="165" width="170" height="44" rx="8"/><text x="665" y="192" text-anchor="middle">Notifications</text>
+      <rect class="s" x="580" y="225" width="170" height="44" rx="12"/><text x="665" y="245" text-anchor="middle" class="t">Redis geo index</text><text x="665" y="261" text-anchor="middle" class="m">latest locations</text>
+      <rect class="s" x="580" y="285" width="170" height="60" rx="12"/><text x="665" y="307" text-anchor="middle" class="t">Spanner / SQL · Cassandra</text><text x="665" y="324" text-anchor="middle" class="m">trips · location history</text>
+      <line x1="100" y1="82" x2="128" y2="165" marker-end="url(#ar2)"/>
+      <line x1="100" y1="272" x2="128" y2="195" marker-end="url(#ar2)"/>
+      <line x1="200" y1="180" x2="228" y2="180" marker-end="url(#ar2)"/>
+      <line x1="340" y1="160" x2="388" y2="67" marker-end="url(#ar2)"/>
+      <line x1="340" y1="205" x2="388" y2="247" marker-end="url(#ar2)"/>
+      <line x1="470" y1="89" x2="470" y2="103" marker-end="url(#ar2)"/>
+      <line x1="470" y1="149" x2="470" y2="163" marker-end="url(#ar2)"/>
+      <line x1="550" y1="187" x2="578" y2="243" marker-end="url(#ar2)"/>
+      <line x1="550" y1="247" x2="578" y2="247" marker-end="url(#ar2)"/>
+      <line x1="550" y1="67" x2="578" y2="67" marker-end="url(#ar2)"/>
+      <line x1="665" y1="89" x2="665" y2="103" marker-end="url(#ar2)"/>
+      <line x1="550" y1="127" x2="578" y2="185" marker-end="url(#ar2)"/>
+    </svg>
+    <figcaption>Clients hold WebSockets to gateways; each service owns one job and scales on its own.</figcaption>
+  </figure>
+  <h3>Walking one request end to end</h3>
+  <ol>
+    <li>The rider taps "Book". The request goes through the load balancer and gateway to the <strong>Request Accepting Service</strong>, which creates a trip in state REQUESTED and returns an estimated fare and ETA.</li>
+    <li>It asks <strong>Matching</strong> to find a driver. Matching calls the <strong>Driver Locator</strong> with the pickup lat and long.</li>
+    <li>The Driver Locator queries the geo index for available drivers within, say, 2 km, then asks the <strong>ETA Service</strong> to rank them by actual drive time (straight line distance lies when there is a river in between).</li>
+    <li>Matching offers the ride to the best driver through <strong>Notifications</strong>, pushed over the driver's open WebSocket. If no accept within around 10 seconds, it offers the next driver.</li>
+    <li>The first accept performs a conditional write on the trip (REQUESTED → DRIVER_ASSIGNED). A second accept fails that condition and gets "ride already taken".</li>
+    <li>From then on the driver's location pings flow into the <strong>Location Manager</strong> and are fanned out to that one rider's socket so the car moves on the map.</li>
+  </ol>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Ride request to driver match","hint":"Pick what the driver does",
+ "width":720,"height":350,
+ "intro":"Walk one booking through the services. Then see what happens when the first driver declines, ignores the offer, or two accepts collide.",
+ "nodes":[
+  {"id":"rider","shape":"user","x":60,"y":75,"label":"Rider"},
+  {"id":"gw","x":185,"y":85,"w":110,"label":"Gateway","sub":"WebSocket + API"},
+  {"id":"req","x":340,"y":85,"w":140,"label":"Request Accepting"},
+  {"id":"mt","x":515,"y":85,"w":120,"label":"Matching"},
+  {"id":"tdb","shape":"db","x":655,"y":85,"w":90,"label":"Trip DB","tone":"amber"},
+  {"id":"geo","shape":"db","x":185,"y":205,"w":110,"label":"Redis geo","tone":"amber"},
+  {"id":"loc","x":340,"y":205,"w":130,"label":"Driver Locator"},
+  {"id":"eta","x":515,"y":205,"w":120,"label":"ETA Service"},
+  {"id":"nt","x":340,"y":305,"w":130,"label":"Notifications","tone":"blue"},
+  {"id":"d1","shape":"user","x":560,"y":290,"label":"Driver 1"},
+  {"id":"d2","shape":"user","x":660,"y":290,"label":"Driver 2"}
+ ],
+ "edges":[
+  {"from":"rider","to":"gw"},{"from":"gw","to":"req"},{"from":"req","to":"mt"},{"from":"mt","to":"tdb"},
+  {"from":"mt","to":"loc"},{"from":"loc","to":"geo"},{"from":"loc","to":"eta"},
+  {"from":"mt","to":"nt","via":[{"x":430,"y":175},{"x":430,"y":262}]},
+  {"from":"nt","to":"d1"},{"from":"nt","to":"d2","curve":-40},
+  {"from":"d2","to":"tdb","dashed":true},{"from":"d1","to":"tdb","dashed":true}
+ ],
+ "scenarios":[
+  {"label":"Driver 1 accepts","steps":[
+    {"caption":"The rider taps Book. Request Accepting creates the trip in <code>REQUESTED</code> and returns a fare and ETA estimate.","seq":true,"packets":[{"from":"rider","to":"gw","label":"book"},{"from":"gw","to":"req"},{"from":"req","to":"mt","label":"match"}],"then":{"tdb":{"badge":"REQUESTED"}}},
+    {"caption":"Matching asks the Driver Locator, which searches the geo index for free drivers within about 2 km.","seq":true,"packets":[{"from":"mt","to":"loc","label":"near?"},{"from":"loc","to":"geo","label":"2 km"},{"from":"geo","to":"loc","label":"5 drivers"}]},
+    {"caption":"Straight line distance lies, so the ETA Service ranks candidates by real drive time.","seq":true,"packets":[{"from":"loc","to":"eta","label":"rank"},{"from":"eta","to":"loc","label":"D1 3 min"},{"from":"loc","to":"mt","label":"D1, D2"}]},
+    {"caption":"Matching locks Driver 1 for about 10 seconds so nobody else offers him a ride, then pushes the offer over his open WebSocket.","seq":true,"packets":[{"from":"mt","to":"nt","label":"offer"},{"from":"nt","to":"d1","label":"offer"}],"then":{"d1":{"badge":"locked 10 s","badgeTone":"amber"}}},
+    {"caption":"Driver 1 accepts. The conditional write flips the trip to <code>DRIVER_ASSIGNED</code> and the rider is told the car is coming.","packets":[{"from":"d1","to":"tdb","label":"accept","tone":"green"},{"from":"mt","to":"req","delay":1100},{"from":"req","to":"gw","delay":1100},{"from":"gw","to":"rider","label":"on the way","delay":1100,"tone":"green"}],"then":{"tdb":{"badge":"ASSIGNED D1","badgeTone":"green"},"d1":{"badge":"assigned","badgeTone":"green"}}}
+  ]},
+  {"label":"Driver 1 declines","steps":[
+    {"caption":"Candidates are already ranked: Driver 1 first, Driver 2 second. The offer goes to Driver 1.","seq":true,"packets":[{"from":"mt","to":"nt","label":"offer"},{"from":"nt","to":"d1","label":"offer"}],"then":{"tdb":{"badge":"REQUESTED"},"d1":{"badge":"locked 10 s","badgeTone":"amber"}}},
+    {"caption":"Driver 1 taps Decline. His lock is released and he stays available for other riders.","packets":[{"from":"d1","to":"nt","label":"decline","tone":"red"}],"then":{"d1":{"badge":"declined","badgeTone":"red","dim":true}}},
+    {"caption":"Matching immediately offers the ride to the next driver in the ranked list.","seq":true,"packets":[{"from":"nt","to":"mt","label":"declined"},{"from":"mt","to":"nt","label":"offer"},{"from":"nt","to":"d2","label":"offer"}],"then":{"d2":{"badge":"locked 10 s","badgeTone":"amber"}}},
+    {"caption":"Driver 2 accepts and the trip moves to assigned. The rider only noticed a few extra seconds.","packets":[{"from":"d2","to":"tdb","label":"accept","tone":"green"}],"then":{"tdb":{"badge":"ASSIGNED D2","badgeTone":"green"},"d2":{"badge":"assigned","badgeTone":"green"}}}
+  ]},
+  {"label":"No reply in 10 s","steps":[
+    {"caption":"The offer goes to Driver 1, who is driving and does not look at the phone.","seq":true,"packets":[{"from":"mt","to":"nt","label":"offer"},{"from":"nt","to":"d1","label":"offer"}],"then":{"tdb":{"badge":"REQUESTED"},"d1":{"badge":"locked 10 s","badgeTone":"amber"}}},
+    {"caption":"Ten seconds pass with no answer. The lock's TTL expires on its own, so a crashed app can never hold a driver hostage.","set":{"d1":{"badge":"timed out","badgeTone":"red","dim":true}},"hold":2000},
+    {"caption":"Matching moves on to Driver 2, who accepts.","seq":true,"packets":[{"from":"mt","to":"nt","label":"offer"},{"from":"nt","to":"d2","label":"offer"},{"from":"d2","to":"tdb","label":"accept","tone":"green"}],"then":{"tdb":{"badge":"ASSIGNED D2","badgeTone":"green"},"d2":{"badge":"assigned","badgeTone":"green"}}}
+  ]},
+  {"label":"Late accept race","steps":[
+    {"caption":"Driver 1's offer timed out and Driver 2 got it. But Driver 1 taps Accept just as Driver 2 does.","set":{"tdb":{"badge":"REQUESTED"},"d1":{"badge":"late","badgeTone":"amber"}}},
+    {"caption":"Both accepts race to the trip row. Driver 2's conditional write lands first.","packets":[{"from":"d2","to":"tdb","label":"accept","tone":"green","dur":900},{"from":"d1","to":"tdb","label":"accept","tone":"red","dur":1400,"lost":true}],"then":{"tdb":{"badge":"ASSIGNED D2","badgeTone":"green"}}},
+    {"caption":"Driver 1's write finds the state is no longer REQUESTED and fails, so he sees <b>ride already taken</b>.","set":{"d1":{"badge":"ride taken","badgeTone":"red"},"d2":{"badge":"assigned","badgeTone":"green"}}}
+  ]}
+ ]}
+</script></div>
+</section>
+
+<section class="topic" id="uber-location">
+  <h2>Ride sharing app · storing and searching locations</h2>
+  <p class="sub">The trickiest part: 750K writes per second and fast "who is near me" reads.</p>
+  <div class="callout note"><strong>From your notes</strong><p>Drivers send lat and long over socket.io to the Location Manager every 4 seconds. The location data lives in a <strong>QuadTree</strong> data structure, which gives fast range queries and stable storage. But updating a QuadTree is slow: it may need node splits and additions, which is very expensive. So the strategy is a trade off: write every 4 s into <strong>Redis</strong> (which also keeps old data like driver id and old lat and long), and rebuild or refresh the <strong>QuadTree every 30 s</strong> from Redis for reads.</p></div>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Pings every 4 s, QuadTree refresh every 30 s","hint":"Pick a strategy",
+ "width":640,"height":300,
+ "intro":"Compare the strategy from your notes with the naive one where every ping updates the QuadTree directly.",
+ "nodes":[
+  {"id":"dr","shape":"user","x":65,"y":140,"label":"3 M drivers"},
+  {"id":"lm","x":210,"y":140,"w":130,"label":"Location Manager","sub":"socket.io"},
+  {"id":"rd","shape":"db","x":400,"y":65,"w":120,"label":"Redis","tone":"amber"},
+  {"id":"cas","shape":"db","x":570,"y":65,"w":110,"label":"Cassandra","tone":"muted"},
+  {"id":"qt","x":400,"y":225,"w":130,"label":"QuadTree","sub":"read index","tone":"green"},
+  {"id":"dl","x":570,"y":225,"w":110,"label":"Driver Locator"}
+ ],
+ "edges":[
+  {"from":"dr","to":"lm","label":"every 4 s"},{"from":"lm","to":"rd","label":"overwrite"},
+  {"from":"rd","to":"cas","dashed":true,"label":"history"},{"from":"rd","to":"qt","label":"every 30 s"},
+  {"from":"dl","to":"qt"},{"from":"lm","to":"qt","hidden":true,"tone":"red"}
+ ],
+ "scenarios":[
+  {"label":"Redis + periodic refresh","steps":[
+    {"caption":"Every driver sends lat and lng every 4 seconds. That is about <b>750,000 writes per second</b>.","packets":[{"from":"dr","to":"lm","count":6,"gap":200,"dur":700}]},
+    {"caption":"Each ping just overwrites the driver's key in Redis, keeping the latest and previous position. An in memory overwrite is cheap.","packets":[{"from":"lm","to":"rd","count":6,"gap":200,"dur":700}],"then":{"rd":{"badge":"latest"}}},
+    {"caption":"History is shipped asynchronously (through Kafka) to Cassandra for trip traces and analytics. It never slows down the hot path.","packets":[{"from":"rd","to":"cas","label":"batch"}]},
+    {"caption":"Every 30 seconds the QuadTree is rebuilt or refreshed from a Redis snapshot. Splits happen in the background, not on every ping.","packets":[{"from":"rd","to":"qt","label":"snapshot","shape":"square"}],"then":{"qt":{"badge":"fresh","badgeTone":"green"}}},
+    {"caption":"Rider searches hit the QuadTree, a fast range query over a stable structure. Positions can be a little old, and ETA ranking happens right after anyway.","packets":[{"from":"dl","to":"qt","label":"2 km?"},{"from":"qt","to":"dl","label":"12 drivers","delay":1100}],"hold":2200}
+  ]},
+  {"label":"Update QuadTree on every ping","steps":[
+    {"caption":"Now imagine every ping goes straight into the QuadTree.","edgeSet":{"lm>qt":{"hidden":false}},"packets":[{"from":"dr","to":"lm","count":6,"gap":200,"dur":700}]},
+    {"caption":"Each move means delete from one cell and insert into another, sometimes splitting or merging nodes, all while readers walk the tree and need locks.","packets":[{"from":"lm","to":"qt","count":8,"gap":150,"dur":700,"tone":"red"}],"then":{"qt":{"badge":"splitting","badgeTone":"red","tone":"amber"}}},
+    {"caption":"At 750K moves per second the tree spends its life rebalancing and searches stall. That is why your notes batch updates in Redis instead.","set":{"qt":{"down":true,"badge":"overloaded"}},"packets":[{"from":"dl","to":"qt","label":"2 km?","lost":true}]}
+  ]}
+ ]}
+</script></div>
+  <h3>QuadTree in one picture</h3>
+  <pre class="diagram">  The map is a square. If a square holds more than K drivers (say 500),
+  split it into 4 children. Dense downtown → deep tree. Empty desert → one leaf.
+
+  ┌───────────┬───────────┐
+  │           │  ┌──┬──┐  │
+  │    NW     │  ├──┼──┤  │   ← downtown split again and again
+  │  (few)    │  └──┴──┘  │
+  ├───────────┼───────────┤
+  │    SW     │    SE     │
+  │           │           │
+  └───────────┴───────────┘
+  Query: start at root, descend into squares overlapping the 2 km circle.</pre>
+  <div class="viz" data-viz="quadtree"><script type="application/json">
+{"title":"Build a QuadTree: add drivers, then search","hint":"Click the map"}
+</script></div>
+  <h3>The geohash alternative</h3>
+  <p>A geohash turns (lat, lng) into a string like <code>tdr1y</code>, where a longer shared prefix means closer together. A precision 6 geohash is a cell of roughly 1.2 km × 0.6 km. To find nearby drivers, compute the rider's cell plus its 8 neighbours and look up drivers in those 9 cells. Redis has this built in (<code>GEOADD</code>, <code>GEOSEARCH</code>), and updates are just "remove from old cell, add to new cell", which is cheap. Uber itself built <strong>H3</strong>, a hexagonal grid, for the same idea.</p>
+  <table>
+    <thead><tr><th></th><th>QuadTree</th><th>Geohash / H3 grid</th></tr></thead>
+    <tbody>
+      <tr><td>Adapts to density</td><td>Yes, dense areas split deeper</td><td>Fixed cell size (pick resolution per city)</td></tr>
+      <tr><td>Update cost</td><td>Expensive (splits, rebalancing)</td><td>Cheap (move key between cells)</td></tr>
+      <tr><td>Best for</td><td>Mostly static points, periodic rebuild</td><td>Constantly moving points</td></tr>
+    </tbody>
+  </table>
+  <h3>Scaling the location store</h3>
+  <ul>
+    <li><strong>Shard by city or region.</strong> Riders in Mumbai never need drivers in Delhi, so each region gets its own Redis cluster. That also gives locality (low latency).</li>
+    <li><strong>Only latest value matters.</strong> If a ping is lost, the next one arrives in 4 seconds, so we can skip disk durability for the hot path. History goes to Cassandra asynchronously through Kafka for analytics and trip traces.</li>
+    <li><strong>Adaptive ping rate.</strong> Idle drivers parked in one place can ping less often; drivers on a trip ping more often.</li>
+  </ul>
+  <div class="callout tip"><strong>Interview tip</strong><p>When asked "why not just store locations in a SQL table with an index on lat and lng?", answer: a B tree index on two separate columns cannot do a 2D range query efficiently, and 750K updates per second would destroy write performance. You need a spatial index and an in memory store.</p></div>
+</section>
+
+<section class="topic" id="uber-eta">
+  <h2>Ride sharing app · ETA and routing</h2>
+  <p class="sub">Shortest path is a graph problem. Fast and accurate ETA is a data problem.</p>
+  <p>Your notes break ETA into two parts: find the shortest path, then find the time to cover that path. The road network is a giant weighted graph, intersections are vertices and road segments are edges weighted by travel time.</p>
+  <div class="callout note"><strong>From your notes</strong><p>Dijkstra's algorithm on real time, huge data is utterly slow. To speed up, precalculations are done in the background and the graph is broken into smaller partitions. But that data goes stale, because the real world is governed by traffic, accidents and ad hoc rules. So modern ETA = arithmetic calculations + multiple data sources: traffic data and map data feed a routing engine, and an ML layer called <strong>DeepETA</strong> predicts the right ETA using source, destination and time of request. Google Maps itself builds its picture from satellite snapshots, other users' movement, installed sensing units and machine learning.</p></div>
+  <h3>How the pieces fit</h3>
+  <ol>
+    <li><strong>Graph partitioning and precomputation.</strong> Split the city graph into regions and precompute shortcuts between region boundaries. Techniques like <em>contraction hierarchies</em> add shortcut edges so a query explores thousands of nodes instead of millions, turning seconds into milliseconds.</li>
+    <li><strong>Live edge weights.</strong> Driver GPS traces from the location stream tell you how fast traffic is actually moving on each segment right now. Update edge weights continuously.</li>
+    <li><strong>ML correction.</strong> The routing engine's estimate is the base, and a model (DeepETA at Uber) predicts the residual error using time of day, weather, pickup type and historical patterns.</li>
+  </ol>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"How an ETA is computed","hint":"Pick a situation",
+ "width":640,"height":290,
+ "intro":"Routing gives a base estimate, live traffic keeps edge weights honest, and an ML model corrects what is left.",
+ "nodes":[
+  {"id":"map","shape":"db","x":80,"y":70,"w":120,"label":"Map data","tone":"muted"},
+  {"id":"trf","x":80,"y":215,"w":130,"label":"Live traffic","sub":"driver GPS traces","tone":"blue"},
+  {"id":"rt","x":285,"y":140,"w":140,"label":"Routing engine","sub":"partitions + shortcuts"},
+  {"id":"ml","x":465,"y":140,"w":120,"label":"DeepETA","sub":"predicts the error","tone":"green"},
+  {"id":"out","shape":"circle","x":590,"y":140,"w":64,"label":"ETA","tone":"amber"}
+ ],
+ "edges":[{"from":"map","to":"rt","label":"road graph"},{"from":"trf","to":"rt","label":"edge weights"},{"from":"rt","to":"ml","label":"base"},{"from":"ml","to":"out"}],
+ "scenarios":[
+  {"label":"Normal evening","steps":[
+    {"caption":"The road network is a weighted graph: intersections are vertices, road segments are edges weighted by travel time.","packets":[{"from":"map","to":"rt","label":"graph"}]},
+    {"caption":"GPS traces from the location stream tell us how fast each segment is moving right now, so edge weights stay current.","packets":[{"from":"trf","to":"rt","label":"speeds","count":3,"gap":300}]},
+    {"caption":"With precomputed shortcuts (contraction hierarchies) the shortest path query explores thousands of nodes, not millions. Base estimate: 9 minutes.","packets":[{"from":"rt","to":"ml","label":"9 min"}],"then":{"rt":{"badge":"9 min"}}},
+    {"caption":"DeepETA looks at time of day, weather and pickup type and predicts the residual: pickups at this mall usually take 1 minute longer.","packets":[{"from":"ml","to":"out","label":"+1 min"}],"then":{"out":{"label":"10 min","hl":true}}}
+  ]},
+  {"label":"Accident on the route","steps":[
+    {"caption":"A crash blocks a main road. Drivers on that segment suddenly crawl at 5 km/h.","set":{"trf":{"badge":"slowdown","badgeTone":"red","tone":"red"}},"packets":[{"from":"trf","to":"rt","label":"5 km/h","tone":"red","count":3,"gap":300}]},
+    {"caption":"The edge weight for that segment jumps, so the router picks a detour. Precomputed data alone would have gone stale here.","packets":[{"from":"rt","to":"ml","label":"14 min","tone":"amber"}],"then":{"rt":{"badge":"detour"}}},
+    {"caption":"The model adds its correction on top of the new base. The rider sees an honest number instead of a cheerful lie.","packets":[{"from":"ml","to":"out","label":"+1 min"}],"then":{"out":{"label":"15 min","hl":true,"tone":"red"}}}
+  ]}
+ ]}
+</script></div>
+  <div class="viz" data-viz="bars"><script type="application/json">
+{"title":"Why precomputation matters (rough orders of magnitude)","items":[
+  {"label":"Plain Dijkstra, whole city","value":5000000,"display":"millions · seconds","tone":"red"},
+  {"label":"With graph partitions","value":200000,"display":"~100 K nodes","tone":"amber"},
+  {"label":"Contraction hierarchies","value":2000,"display":"thousands · ms","tone":"green"}
+ ],
+ "log":true,
+ "caption":"Illustrative node counts explored per query. The point is the order of magnitude: shortcut edges turn seconds into milliseconds."}
+</script></div>
+  <div class="callout info"><strong>Real world</strong><p>Uber publicly described DeepETA as a model that corrects the routing engine's ETA rather than replacing it. That hybrid of classic graph algorithm plus learned correction is the pattern to describe in interviews.</p></div>
+</section>
+
+<section class="topic" id="uber-tradeoffs">
+  <h2>Ride sharing app · databases, surge, failures</h2>
+  <p class="sub">The questions that separate a good answer from a great one.</p>
+  <h3>Database choices</h3>
+  <p>Your notes say the database must handle huge data with high read and write I/O and be scalable, naming <strong>Cassandra</strong> as one choice, and noting that recently Uber started using <strong>Spanner</strong>, which provides high throughput. The nuance worth adding: Cassandra is excellent for the append heavy location history (AP, tunable consistency). Spanner is a globally distributed SQL database with strong consistency via synchronized clocks (TrueTime), which is exactly what you want for trip and payment state where correctness beats everything.</p>
+  <h3>Surge pricing</h3>
+  <p>Per geohash or H3 cell, a stream processor (Kafka plus Flink) counts open requests versus available drivers over the last few minutes and computes a multiplier. The price is quoted and <strong>locked</strong> at request time, so the rider is charged what they accepted even if surge changes a second later.</p>
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"Toy surge pricing for one H3 cell","hint":"Drag demand and supply",
+ "inputs":[
+  {"id":"req","label":"Open requests, last 5 min","min":0,"max":400,"step":5,"value":120},
+  {"id":"drv","label":"Free drivers in the cell","min":1,"max":400,"value":80},
+  {"id":"base","label":"Normal fare","min":50,"max":1000,"step":10,"value":200,"unit":"₹"}
+ ],
+ "outputs":[
+  {"label":"Demand to supply","expr":"req/drv","format":"fixed2","unit":"×"},
+  {"label":"Surge multiplier","expr":"min(3,max(1,round(req/drv*10)/10))","format":"fixed1","unit":"×","tone":"amber","bar":"(min(3,max(1,req/drv))-1)/2"},
+  {"label":"Quoted and locked fare","expr":"'₹ '+round(base*min(3,max(1,round(req/drv*10)/10)))","tone":"green","note":"'this price is locked at request time'"}
+ ],
+ "presets":[
+  {"label":"Quiet Tuesday","values":{"req":40,"drv":120,"base":200}},
+  {"label":"Office rush","values":{"req":180,"drv":90,"base":200}},
+  {"label":"Concert ends, rain","values":{"req":390,"drv":60,"base":200}}
+ ],
+ "caption":"A deliberately simple formula: the multiplier follows the demand to supply ratio, floored at 1× and capped at 3×. Real systems smooth this over a few minutes in Flink and add models, but the shape of the idea is the same."}
+</script></div>
+  <h3>Failure scenarios</h3>
+  <table>
+    <thead><tr><th>What fails</th><th>What happens</th><th>Mitigation</th></tr></thead>
+    <tbody>
+      <tr><td>A WebSocket gateway dies</td><td>Its clients disconnect</td><td>Apps reconnect through the LB to another gateway; connection state lives in a shared session store, not in the gateway.</td></tr>
+      <tr><td>Redis location shard dies</td><td>Nearby search fails in one region</td><td>Replica promotion; worst case the next 4 s of pings rebuild it from scratch.</td></tr>
+      <tr><td>Two drivers accept at once</td><td>Race</td><td>Conditional update on trip state; loser is told the ride is taken.</td></tr>
+      <tr><td>Payment provider timeout</td><td>Unknown charge status</td><td>Idempotency key per trip; retry safely and reconcile later.</td></tr>
+      <tr><td>Whole data centre down</td><td>Region outage</td><td>Active active regions; trips in Spanner survive, clients reconnect to the other region.</td></tr>
+    </tbody>
+  </table>
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+  {"label":"Gateway dies","text":"Connection state lives in a shared session store, so any gateway can pick a client up.","viz":"flow","opts":{"title":"A WebSocket gateway crashes","width":640,"height":280,
+    "nodes":[
+      {"id":"app","shape":"user","x":70,"y":130,"label":"Rider app"},
+      {"id":"lb","x":200,"y":140,"w":100,"label":"Load balancer","tone":"green"},
+      {"id":"g1","x":370,"y":65,"w":110,"label":"Gateway 1"},
+      {"id":"g2","x":370,"y":215,"w":110,"label":"Gateway 2"},
+      {"id":"ss","shape":"db","x":555,"y":140,"w":120,"label":"Session store","tone":"amber"}
+    ],
+    "edges":[{"from":"app","to":"lb"},{"from":"lb","to":"g1"},{"from":"lb","to":"g2"},{"from":"g1","to":"ss"},{"from":"g2","to":"ss"}],
+    "steps":[
+      {"caption":"The rider's app holds a WebSocket through Gateway 1.","packets":[{"from":"app","to":"lb"},{"from":"lb","to":"g1","delay":900}],"then":{"g1":{"badge":"rider socket"}}},
+      {"caption":"Gateway 1 crashes and the socket drops.","set":{"g1":{"down":true},"app":{"badge":"reconnecting","badgeTone":"amber"}}},
+      {"caption":"The app reconnects with backoff. The load balancer only sends it to healthy gateways.","seq":true,"packets":[{"from":"app","to":"lb","label":"reconnect"},{"from":"lb","to":"g2"}]},
+      {"caption":"Gateway 2 loads the session from the shared store and the trip continues. The rider barely noticed.","packets":[{"from":"g2","to":"ss","label":"load"},{"from":"ss","to":"g2","label":"trip 42","delay":1100}],"then":{"app":{"badge":"back online","badgeTone":"green"},"g2":{"badge":"rider socket"}}}
+    ]}},
+  {"label":"Redis shard dies","text":"Location data is rebuilt every 4 seconds anyway, so losing it is survivable.","viz":"flow","opts":{"title":"A Redis location shard fails","width":640,"height":280,
+    "nodes":[
+      {"id":"dr","shape":"user","x":70,"y":130,"label":"Mumbai drivers"},
+      {"id":"lm","x":220,"y":140,"w":130,"label":"Location Manager"},
+      {"id":"p","shape":"db","x":410,"y":65,"w":120,"label":"Redis primary","tone":"amber"},
+      {"id":"r","shape":"db","x":410,"y":215,"w":120,"label":"Redis replica","tone":"muted"},
+      {"id":"dl","x":575,"y":140,"w":100,"label":"Driver\nLocator"}
+    ],
+    "edges":[{"from":"dr","to":"lm"},{"from":"lm","to":"p"},{"from":"p","to":"r","dashed":true,"label":"replicate"},{"from":"dl","to":"p"},{"from":"lm","to":"r","hidden":true},{"from":"dl","to":"r","hidden":true}],
+    "steps":[
+      {"caption":"Pings land on the Mumbai primary and are replicated to a replica.","packets":[{"from":"dr","to":"lm","count":3,"gap":250},{"from":"lm","to":"p","count":3,"gap":250,"delay":900},{"from":"p","to":"r","delay":1800}]},
+      {"caption":"The primary dies. Nearby search fails in Mumbai only, because shards are per region.","set":{"p":{"down":true}},"packets":[{"from":"dl","to":"p","label":"near?","lost":true}]},
+      {"caption":"The replica is promoted to primary. Writes and reads switch over.","set":{"r":{"badge":"new primary","badgeTone":"green","tone":"amber"}},"edgeSet":{"lm>r":{"hidden":false},"dl>r":{"hidden":false},"lm>p":{"hidden":true},"dl>p":{"hidden":true}}},
+      {"caption":"Even if the replica was a bit behind, the next round of pings 4 seconds later refills every position.","packets":[{"from":"dr","to":"lm","count":3,"gap":250},{"from":"lm","to":"r","count":3,"gap":250,"delay":900},{"from":"dl","to":"r","label":"near?","delay":1900},{"from":"r","to":"dl","label":"drivers","delay":2900}]}
+    ]}},
+  {"label":"Payment timeout","text":"An idempotency key per trip turns a scary retry into a safe one.","viz":"sequence","opts":{"title":"Retrying a charge safely",
+    "actors":[{"id":"t","label":"Trip service"},{"id":"p","label":"Payment service","tone":"green"},{"id":"g","label":"Card provider","tone":"amber"}],
+    "messages":[
+      {"from":"t","to":"p","label":"charge ₹240, key trip42","note":"The trip completes and the payment service is asked to charge, with an idempotency key tied to the trip."},
+      {"from":"p","to":"g","label":"charge, key trip42","note":"The provider charges the card successfully..."},
+      {"from":"g","to":"p","label":"success (lost in network)","dashed":true,"lost":true,"tone":"red","note":"...but the response is lost. Did the charge happen? We cannot tell."},
+      {"from":"p","to":"g","label":"retry, same key trip42","note":"We retry with the <b>same key</b>. Never a new one, or the rider could pay twice."},
+      {"from":"g","to":"p","label":"already done, here is the result","dashed":true,"tone":"green","note":"The provider recognizes the key and returns the original result instead of charging again."},
+      {"from":"p","to":"t","label":"paid ✓","dashed":true,"tone":"green","note":"Exactly one charge. A nightly reconciliation job double checks anything still unknown."}
+    ]}}
+]}
+</script></div>
+  <div class="callout tip"><strong>Interview tip</strong><p>Likely follow ups: How do you handle a driver going through a tunnel (dead reckoning plus last known location with a staleness flag)? How do you prevent a driver getting two offers at once (lock the driver in Redis with a short TTL while an offer is pending)? How would you add shared rides (matching becomes a routing optimization across multiple pickups)?</p></div>
+</section>
+
+<!-- ============ CHAT ============ -->
+<section class="topic" id="chat-requirements">
+  <h2>Chat app · requirements</h2>
+  <p class="sub">WhatsApp, Telegram, Messenger, Slack, Teams, they all share the same skeleton.</p>
+  <h3>Functional requirements (from your notes)</h3>
+  <ol>
+    <li>One to one conversation: send and receive messages.</li>
+    <li>Group messaging.</li>
+    <li>Users can see old messages (store all messages).</li>
+    <li>Messages arrive in the proper order.</li>
+    <li>Message types: text, images, videos.</li>
+    <li>Notification about new messages.</li>
+    <li>Messages are not lost if the recipient is temporarily unavailable.</li>
+    <li>Additional: message encryption, delivery and read status ticks.</li>
+  </ol>
+  <div class="viz" data-viz="sequence"><script type="application/json">
+{"title":"One message, three ticks","hint":"Play or step through",
+ "actors":[{"id":"a","label":"Alice's phone"},{"id":"s","label":"Chat servers","tone":"green"},{"id":"b","label":"Bob's phone","tone":"blue"}],
+ "messages":[
+  {"from":"a","to":"s","label":"send \"hi\" · clientMsgId 17","note":"Alice sends over her open WebSocket. The client id lets the server ignore duplicates if her app retries."},
+  {"from":"s","to":"a","label":"stored · ✓ sent","dashed":true,"note":"Once the message is safely persisted, Alice sees <b>one grey tick</b>. From here it cannot be lost, even if Bob is offline."},
+  {"from":"s","to":"b","label":"deliver \"hi\"","note":"The server pushes it down Bob's socket, in order, behind any earlier messages in this chat."},
+  {"from":"b","to":"s","label":"ack delivered","dashed":true,"note":"Bob's app acknowledges receipt."},
+  {"from":"s","to":"a","label":"✓✓ delivered","dashed":true,"note":"Alice now sees <b>two grey ticks</b>."},
+  {"from":"b","to":"s","label":"read event (chat opened)","dashed":true,"tone":"blue","note":"When Bob actually opens the chat, his app sends a read event."},
+  {"from":"s","to":"a","label":"✓✓ read","dashed":true,"tone":"blue","note":"Alice's ticks turn <b>blue</b>. Every tick is just a small status message flowing back the same path."}
+ ]}
+</script></div>
+  <h3>Non functional requirements</h3>
+  <ul>
+    <li><strong>Real time with good performance</strong>, meaning low latency.</li>
+    <li><strong>Scalable.</strong></li>
+    <li><strong>Reliable and highly available.</strong></li>
+    <li><strong>Secure</strong>, with encryption.</li>
+  </ul>
+  <div class="callout note"><strong>From your notes</strong><p>Your CAP section already flagged this: messenger and chat applications lean towards <em>consistency</em> because the order of messages is very important. In practice we want strong ordering inside one conversation, and high availability for sending, which we get by ordering per conversation rather than globally.</p></div>
+</section>
+
+<section class="topic" id="chat-estimation">
+  <h2>Chat app · scale and estimation, corrected</h2>
+  <p class="sub">Storage was right. Bandwidth and server count needed fixing.</p>
+  <pre><code>Users            2 billion total, 500 million DAU
+Messages         100 per user per day × 100 B each
+
+Storage / day    500 × 10^6 × 100 × 100 B = 5 × 10^12 B = 5 TB/day     ✓
+Storage / year   5 TB × 365 ≈ 1,825 TB ≈ 1.8 PB                          ✓
+                 × 3 replicas ≈ 5.5 PB of raw disk
+
+Messages / s     5 × 10^10 / 86,400 ≈ 580,000 msgs/s avg, ~1.5 M/s peak
+Bandwidth        5 TB / 86,400 s ≈ 58 MB/s average ingest</code></pre>
+  <div class="callout fix"><strong>Correction to your notes</strong><p>5 TB ÷ (24 × 60 × 60) = 5 × 10<sup>12</sup> ÷ 86,400 ≈ <strong>58 MB/s</strong>, not 460 MB/s. (Each message is also read by at least one recipient, so egress is at least the same again, and much more for groups. Still well under 1 GB/s of text.)</p></div>
+  <h3>How many chat servers?</h3>
+  <p>Your notes compute it from RAM: a 16 GB server with 10 GB free for connections, at 100 bytes per connection, gives 10 × 10<sup>9</sup> ÷ 100 = 10<sup>8</sup> connections per server, which would make the whole system fit on less than one machine.</p>
+  <div class="callout fix"><strong>Correction to your notes</strong><p>Two issues. First, the notes set DAU to 500 million in one place and then plug in 50 × 10<sup>6</sup> (and write "5 Million" just above), so the inputs do not match. Second, memory is not the real limit. CPU for TLS and message routing, file descriptor limits and kernel networking buffers cap a real server at roughly <strong>100K to 1M concurrent sockets</strong>. Let us redo it:</p></div>
+  <pre><code>Concurrent users  assume 10 to 20% of 500 M DAU online at peak ≈ 50 to 100 M sockets
+Per server        ~100K (safe) to ~1M (heavily tuned) concurrent connections
+
+Servers           100 M / 1 M   = 100     (optimistic)
+                  100 M / 100 K = 1,000   (conservative)
+→ plan for hundreds to a couple of thousand chat servers, spread across regions</code></pre>
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"Chat estimation, corrected","hint":"Drag the sliders or try a preset",
+ "inputs":[
+  {"id":"dau","label":"Daily active users","min":1000000,"max":2000000000,"log":true,"value":500000000,"format":"num"},
+  {"id":"msgs","label":"Messages per user per day","min":1,"max":500,"value":100},
+  {"id":"size","label":"Bytes per message","min":10,"max":2000,"step":10,"value":100,"format":"bytes"},
+  {"id":"rep","label":"Replicas","min":1,"max":5,"value":3},
+  {"id":"online","label":"Share online at peak","min":1,"max":50,"value":20,"format":"pct100"},
+  {"id":"sock","label":"Sockets per chat server","min":10000,"max":100000000,"log":true,"value":1000000,"format":"num"}
+ ],
+ "outputs":[
+  {"label":"Storage per day","expr":"dau*msgs*size","format":"bytes","tone":"amber"},
+  {"label":"Storage per year","expr":"dau*msgs*size*365","format":"bytes","tone":"amber","note":"'raw disk with replicas: '+round(dau*msgs*size*365*rep/1e14)/10+' PB'"},
+  {"label":"Messages per second","expr":"dau*msgs/86400","format":"num","note":"'peak about '+round(dau*msgs/86400*2.6/1e5)/10+' M per second'"},
+  {"label":"Average ingest","expr":"dau*msgs*size/86400","format":"bytes","unit":"per s","tone":"blue","note":"'not 460 MB/s: divide by 86,400 seconds'"},
+  {"label":"Concurrent sockets","expr":"dau*online/100","format":"num"},
+  {"label":"Chat servers","expr":"max(1,ceil(dau*online/100/sock))","format":"int","tone":"green","note":"sock>=10000000?'RAM math only: CPU, TLS and file descriptors cap a real box far lower':'one box per '+(sock>=1e6?round(sock/1e5)/10+' M':round(sock/1e3)+' K')+' sockets'"}
+ ],
+ "presets":[
+  {"label":"Optimistic, 1 M per box","values":{"dau":500000000,"msgs":100,"size":100,"rep":3,"online":20,"sock":1000000}},
+  {"label":"Conservative, 100 K per box","values":{"dau":500000000,"msgs":100,"size":100,"rep":3,"online":20,"sock":100000}},
+  {"label":"Your notes' RAM math, 10^8 per box","values":{"dau":500000000,"msgs":100,"size":100,"rep":3,"online":20,"sock":100000000}}
+ ],
+ "caption":"With your notes' inputs: 5 TB a day, about 1.8 PB a year, about 580K messages per second and about 58 MB/s of ingest. Try the RAM math preset: one server for 100 M sockets is exactly the trap the correction above explains."}
+</script></div>
+  <div class="callout note"><strong>From your notes</strong><p>You noted the deeper truth: chatting is not a CPU intensive task, the server just accepts a message and relays it to another. Yet multiple machines are used anyway to (1) easily scale, (2) get higher availability and (3) gain locality advantage for low latency. Even if the math said one box, you would never run one box.</p></div>
+  <div class="callout info"><strong>Real world</strong><p>WhatsApp famously ran around 2 million connections per server on Erlang with heavy tuning. That is the extreme end. Quoting 100K to 1M per box in an interview is safe and defensible.</p></div>
+</section>
+
+<section class="topic" id="chat-connection">
+  <h2>Chat app · how the client stays connected</h2>
+  <p class="sub">Why plain HTTP fails, and how we got from polling to WebSockets.</p>
+  <p>The sender anticipates a reply, and the receiver must get the message without asking for it. Your notes say an HTTP connection can't simply be used because it is expensive to create many such connections and each one is short lived. Here is the evolution.</p>
+  <table>
+    <thead><tr><th>Technique</th><th>How it works</th><th>Downside</th></tr></thead>
+    <tbody>
+      <tr><td>Short polling</td><td>Client asks "anything new?" every few seconds with a fresh HTTP call.</td><td>Mostly empty responses, wasted connections, latency up to the poll interval.</td></tr>
+      <tr><td>Long polling</td><td>Client sends a request, server holds it open until there is data or a timeout, then the client immediately asks again.</td><td>Reduces the number of new HTTP connections, but a thread or connection is parked per client, and it is still one directional.</td></tr>
+      <tr><td>WebSockets</td><td>One HTTP upgrade, then a persistent, full duplex TCP connection.</td><td>Stateful: the server must remember which user is on which socket. Needs sticky routing and reconnection logic.</td></tr>
+    </tbody>
+  </table>
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+  {"label":"Short polling","text":"The client keeps asking. Most answers are empty, and a message waits up to one poll interval.","viz":"sequence","opts":{"title":"Short polling every 3 s",
+    "actors":[{"id":"c","label":"Bob's app"},{"id":"s","label":"Server","tone":"green"},{"id":"a","label":"Alice","tone":"blue"}],
+    "messages":[
+      {"from":"c","to":"s","label":"GET /messages?since=41","note":"A brand new HTTP request: anything new for me?"},
+      {"from":"s","to":"c","label":"200 []  nothing","dashed":true,"note":"Nothing. The whole round trip was wasted."},
+      {"from":"a","to":"s","label":"\"hi Bob\"","tone":"blue","note":"Alice sends a message right after Bob's poll. It just sits on the server."},
+      {"from":"c","to":"s","label":"GET /messages?since=41","note":"Three seconds later Bob polls again."},
+      {"from":"s","to":"c","label":"200 [\"hi Bob\"]","dashed":true,"note":"Bob finally gets it, almost 3 s late. Multiply the wasted calls by 100 M clients."}
+    ]}},
+  {"label":"Long polling","text":"The server parks the request until there is data or a timeout. Fewer empty calls, but a connection is held per client and it is still one way.","viz":"sequence","opts":{"title":"Long polling",
+    "actors":[{"id":"c","label":"Bob's app"},{"id":"s","label":"Server","tone":"green"},{"id":"a","label":"Alice","tone":"blue"}],
+    "messages":[
+      {"from":"c","to":"s","label":"GET /poll (held open)","note":"Bob asks once. The server does not answer yet; it holds the request open."},
+      {"from":"s","to":"s","label":"waiting, up to 30 s","note":"A thread or connection is parked for Bob the whole time."},
+      {"from":"a","to":"s","label":"\"hi Bob\"","tone":"blue","note":"Alice sends a message."},
+      {"from":"s","to":"c","label":"200 [\"hi Bob\"]","dashed":true,"note":"The parked request is answered immediately. Low latency."},
+      {"from":"c","to":"s","label":"GET /poll (again)","note":"Bob must immediately open a new request to keep listening. If nothing arrives, it times out and he asks again."}
+    ]}},
+  {"label":"WebSocket","text":"One upgrade, then a single persistent, full duplex connection. This is what chat uses.","viz":"sequence","opts":{"title":"WebSocket",
+    "actors":[{"id":"c","label":"Bob's app"},{"id":"s","label":"Chat server","tone":"green"},{"id":"a","label":"Alice","tone":"blue"}],
+    "messages":[
+      {"from":"c","to":"s","label":"GET /chat  Upgrade: websocket","note":"One ordinary HTTP request asks to upgrade the connection."},
+      {"from":"s","to":"c","label":"101 Switching Protocols","dashed":true,"note":"From now on this TCP connection stays open in both directions."},
+      {"from":"a","to":"s","label":"\"hi Bob\"","tone":"blue","note":"Alice sends a message."},
+      {"from":"s","to":"c","label":"push \"hi Bob\"","tone":"green","note":"The server pushes it instantly. Nobody asked; nothing was polled."},
+      {"from":"c","to":"s","label":"\"hey!\" on the same socket","note":"Bob replies over the very same connection. Two way and stateful: the server must remember that Bob lives on this socket."}
+    ]}}
+]}
+</script></div>
+  <div class="callout note"><strong>From your notes</strong><p>Polling is the strategy of making multiple HTTP calls to check if the server has data. Long polling is the optimised strategy: request, wait, timeout or return message, which reduces new HTTP connections but blocks threading. The more streamlined approach is WebSockets, which help in two way connection and stateful communication, for example via socket.io.</p></div>
+</section>
+
+<section class="topic" id="chat-hld">
+  <h2>Chat app · high level design</h2>
+  <p class="sub">Stateful chat servers for sockets, stateless API servers for everything else.</p>
+  <figure class="svg">
+    <svg class="d" viewBox="0 0 780 400" width="780" role="img" aria-label="Chat architecture">
+      <defs><marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ah" d="M0,0L10,5L0,10z"/></marker></defs>
+      <rect class="b" x="10" y="70" width="90" height="44" rx="8"/><text x="55" y="97" text-anchor="middle" class="t">Sender</text>
+      <rect class="b" x="680" y="70" width="90" height="44" rx="8"/><text x="725" y="97" text-anchor="middle" class="t">Receiver</text>
+      <rect class="g" x="130" y="70" width="60" height="44" rx="8"/><text x="160" y="97" text-anchor="middle" class="t">LB</text>
+      <rect class="n" x="220" y="55" width="120" height="74" rx="8"/><text x="280" y="85" text-anchor="middle" class="t">Chat server A</text><text x="280" y="103" text-anchor="middle" class="m">WebSockets, stateful</text>
+      <rect class="n" x="530" y="55" width="120" height="74" rx="8"/><text x="590" y="85" text-anchor="middle" class="t">Chat server B</text><text x="590" y="103" text-anchor="middle" class="m">holds receiver socket</text>
+      <rect class="g" x="375" y="55" width="120" height="74" rx="8"/><text x="435" y="85" text-anchor="middle" class="t">Kafka</text><text x="435" y="103" text-anchor="middle" class="m">partitioned by chat</text>
+      <rect class="n" x="375" y="165" width="120" height="50" rx="8"/><text x="435" y="187" text-anchor="middle" class="t">Message consumer</text><text x="435" y="204" text-anchor="middle" class="m">routes and persists</text>
+      <rect class="b" x="550" y="165" width="140" height="50" rx="8"/><text x="620" y="187" text-anchor="middle" class="t">Session / Lookup</text><text x="620" y="204" text-anchor="middle" class="m">user → chat server</text>
+      <rect class="b" x="200" y="165" width="140" height="50" rx="8"/><text x="270" y="187" text-anchor="middle" class="t">ID generator</text><text x="270" y="204" text-anchor="middle" class="m">Snowflake</text>
+      <rect class="s" x="375" y="260" width="120" height="56" rx="12"/><text x="435" y="283" text-anchor="middle" class="t">Cassandra</text><text x="435" y="300" text-anchor="middle" class="m">messages</text>
+      <rect class="s" x="550" y="260" width="140" height="56" rx="12"/><text x="620" y="283" text-anchor="middle" class="t">S3 / HDFS</text><text x="620" y="300" text-anchor="middle" class="m">images, video</text>
+      <rect class="n" x="130" y="300" width="140" height="56" rx="8"/><text x="200" y="323" text-anchor="middle" class="t">API servers</text><text x="200" y="340" text-anchor="middle" class="m">stateless: auth, profile</text>
+      <rect class="s" x="10" y="300" width="100" height="56" rx="12"/><text x="60" y="323" text-anchor="middle" class="t">MySQL</text><text x="60" y="340" text-anchor="middle" class="m">users, groups</text>
+      <rect class="n" x="550" y="340" width="140" height="44" rx="8"/><text x="620" y="367" text-anchor="middle">Push (APNs / FCM)</text>
+      <line x1="100" y1="92" x2="128" y2="92" marker-end="url(#ar3)"/>
+      <line x1="190" y1="92" x2="218" y2="92" marker-end="url(#ar3)"/>
+      <line x1="340" y1="92" x2="373" y2="92" marker-end="url(#ar3)"/>
+      <line x1="280" y1="129" x2="280" y2="163" marker-end="url(#ar3)"/>
+      <line x1="435" y1="129" x2="435" y2="163" marker-end="url(#ar3)"/>
+      <line x1="495" y1="190" x2="548" y2="190" marker-end="url(#ar3)"/>
+      <line x1="470" y1="165" x2="540" y2="129" marker-end="url(#ar3)"/>
+      <line x1="435" y1="215" x2="435" y2="258" marker-end="url(#ar3)"/>
+      <line x1="650" y1="92" x2="678" y2="92" marker-end="url(#ar3)"/>
+      <line x1="620" y1="215" x2="620" y2="258" class="l" stroke-dasharray="4 3"/>
+      <line x1="130" y1="328" x2="112" y2="328" marker-end="url(#ar3)"/>
+      <path class="l" d="M495,205 L520,205 L520,362 L548,362" marker-end="url(#ar3)"/>
+    </svg>
+    <figcaption>Sender's server publishes to Kafka; the consumer looks up the receiver's server, delivers, and persists.</figcaption>
+  </figure>
+  <h3>The one to one flow</h3>
+  <ol>
+    <li>Both users hold a WebSocket to some chat server, found through the load balancer. Your notes add a nice detail: the LB only helps with resource discovery; once the connection is made it isn't needed in the path any more.</li>
+    <li>When a user connects, the chat server writes <code>userId → chatServerId</code> into the <strong>session / lookup service</strong> (a Redis map).</li>
+    <li>The sender sends a message. Chat server A asks the ID generator for a message id and publishes to <strong>Kafka</strong>, then acks the sender (one grey tick: "sent").</li>
+    <li>The <strong>message consumer</strong> picks the message from the queue, writes it to storage, identifies the server where the message needs to be sent via the lookup service, and forwards it to chat server B.</li>
+    <li>Chat server B pushes it down the receiver's socket. The receiver's app acks, which flows back as "delivered" (two grey ticks). When the chat is opened, a "read" event (blue ticks) flows back the same way.</li>
+    <li>If the receiver is offline, the message stays in storage in a waiting state, and a push notification goes out via APNs or FCM.</li>
+  </ol>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"One to one delivery: Bob online vs offline","hint":"Pick a scenario",
+ "width":720,"height":340,
+ "intro":"Alice and Bob are connected to different chat servers. Pick whether Bob is online, offline, or whether Alice's network hiccups.",
+ "nodes":[
+  {"id":"al","shape":"user","x":60,"y":70,"label":"Alice"},
+  {"id":"sa","x":200,"y":80,"w":120,"label":"Chat server A"},
+  {"id":"kf","shape":"queue","x":360,"y":80,"w":120,"label":"Kafka","sub":"key: chat id","tone":"green"},
+  {"id":"sb","x":520,"y":80,"w":120,"label":"Chat server B"},
+  {"id":"bob","shape":"user","x":660,"y":70,"label":"Bob"},
+  {"id":"id","x":200,"y":200,"w":120,"label":"ID generator","sub":"Snowflake","tone":"blue"},
+  {"id":"mc","x":360,"y":200,"w":130,"label":"Message consumer"},
+  {"id":"lk","x":540,"y":200,"w":120,"label":"Session lookup","sub":"user → server","tone":"blue"},
+  {"id":"db","shape":"db","x":250,"y":295,"w":110,"label":"Cassandra","tone":"amber"},
+  {"id":"pn","x":520,"y":300,"w":130,"label":"Push","sub":"APNs / FCM","tone":"muted"}
+ ],
+ "edges":[
+  {"from":"al","to":"sa"},{"from":"sa","to":"id","both":true},{"from":"sa","to":"kf"},{"from":"kf","to":"mc"},
+  {"from":"mc","to":"lk","both":true},{"from":"mc","to":"sb"},{"from":"sb","to":"bob"},{"from":"mc","to":"db"},
+  {"from":"mc","to":"pn"},{"from":"pn","to":"bob","dashed":true,"via":[{"x":660,"y":300}]}
+ ],
+ "scenarios":[
+  {"label":"Bob is online","steps":[
+    {"caption":"Alice sends over her WebSocket. Server A gets a time sortable id from the ID generator.","seq":true,"packets":[{"from":"al","to":"sa","label":"hi"},{"from":"sa","to":"id","label":"id?"},{"from":"id","to":"sa","label":"9001"}]},
+    {"caption":"Server A publishes to Kafka, keyed by chat id so this chat stays in order on one partition, then acks Alice: one grey tick.","packets":[{"from":"sa","to":"kf","label":"9001"},{"from":"sa","to":"al","label":"✓","delay":900}],"then":{"al":{"badge":"✓ sent"}}},
+    {"caption":"The consumer persists the message and asks the lookup service where Bob is connected.","seq":true,"packets":[{"from":"kf","to":"mc","label":"9001"},{"from":"mc","to":"db","label":"persist"},{"from":"mc","to":"lk","label":"Bob?"},{"from":"lk","to":"mc","label":"server B"}]},
+    {"caption":"It forwards to server B, which pushes the message down Bob's socket.","seq":true,"packets":[{"from":"mc","to":"sb","label":"9001"},{"from":"sb","to":"bob","label":"hi"}],"then":{"bob":{"badge":"got it","badgeTone":"green"}}},
+    {"caption":"Bob's app acks and the receipt flows back the same way. Alice sees two grey ticks.","seq":true,"packets":[{"from":"bob","to":"sb","label":"ack","tone":"green"},{"from":"sb","to":"kf","tone":"green","dur":700},{"from":"kf","to":"sa","tone":"green","dur":700},{"from":"sa","to":"al","label":"✓✓","tone":"green"}],"then":{"al":{"badge":"✓✓ delivered","badgeTone":"green"}}}
+  ]},
+  {"label":"Bob is offline","steps":[
+    {"caption":"Bob's phone is in airplane mode. Alice sends anyway and still gets her single tick once it is stored.","set":{"bob":{"dim":true,"badge":"offline","badgeTone":"muted"}},"seq":true,"packets":[{"from":"al","to":"sa","label":"hi"},{"from":"sa","to":"kf","label":"9002"},{"from":"sa","to":"al","label":"✓"}],"then":{"al":{"badge":"✓ sent"}}},
+    {"caption":"The consumer persists the message in a <b>waiting</b> state. The lookup service has no live socket for Bob.","seq":true,"packets":[{"from":"kf","to":"mc","label":"9002"},{"from":"mc","to":"db","label":"waiting"},{"from":"mc","to":"lk","label":"Bob?"},{"from":"lk","to":"mc","label":"offline","tone":"red"}],"then":{"db":{"badge":"1 waiting","badgeTone":"amber"}}},
+    {"caption":"So instead of a socket push, a notification goes through APNs or FCM. Nothing is lost.","seq":true,"packets":[{"from":"mc","to":"pn","label":"notify"},{"from":"pn","to":"bob","label":"new message","tone":"amber"}]},
+    {"caption":"Bob comes back online, connects to server B and asks for everything after his last cursor. Now Alice gets ✓✓.","set":{"bob":{"dim":false,"badge":"online","badgeTone":"green"}},"seq":true,"packets":[{"from":"bob","to":"sb","label":"sync after 9001"},{"from":"sb","to":"bob","label":"9002"},{"from":"bob","to":"sb","label":"ack","tone":"green"}],"then":{"al":{"badge":"✓✓ delivered","badgeTone":"green"},"db":{"badge":"delivered","badgeTone":"green"}}}
+  ]},
+  {"label":"Alice's network drops","steps":[
+    {"caption":"Alice sends with clientMsgId 17. Server A stores it, but its ack is lost when Alice's train enters a tunnel.","seq":true,"packets":[{"from":"al","to":"sa","label":"17: hi"},{"from":"sa","to":"kf","label":"9003"},{"from":"sa","to":"al","label":"✓","lost":true,"tone":"red"}],"then":{"al":{"badge":"clock icon","badgeTone":"amber"}}},
+    {"caption":"Her app retries the same message with the <b>same clientMsgId</b>.","packets":[{"from":"al","to":"sa","label":"17: hi"}]},
+    {"caption":"Server A recognizes id 17 as a duplicate, does not publish it again, and simply re sends the ack. Bob sees \"hi\" exactly once.","packets":[{"from":"sa","to":"al","label":"✓"}],"then":{"sa":{"badge":"dup ignored","badgeTone":"amber"},"al":{"badge":"✓ sent","badgeTone":"brand"}}}
+  ]}
+ ]}
+</script></div>
+  <div class="callout note"><strong>From your notes</strong><p>You split the app into <strong>stateful</strong> parts (WebSockets to chat servers for text and images) and <strong>stateless</strong> parts behind a normal LB for things like auth, service discovery and profile update. That split is exactly how real systems are built, because stateless services scale trivially and stateful ones need careful routing.</p></div>
+  <h3>APIs</h3>
+  <pre><code>WS  connect(authToken)
+WS  send   {clientMsgId, conversationId, type, body | mediaUrl}
+WS  ack    {messageId, status: DELIVERED | READ}
+GET /conversations/{id}/messages?before={messageId}&amp;limit=50   // history, paginated
+POST /media/upload-url  → presigned S3 URL                        // upload media directly</code></pre>
+  <p>The <code>clientMsgId</code> makes sending idempotent: if the network drops and the app retries, the server recognizes the duplicate.</p>
+  <div class="viz" data-viz="sequence"><script type="application/json">
+{"title":"Sending a photo: bytes go to object storage, not through chat","hint":"Play or step through","width":720,"pad":75,
+ "actors":[{"id":"a","label":"Alice's app"},{"id":"api","label":"API server","tone":"green"},{"id":"s3","label":"S3 + CDN","tone":"amber"},{"id":"cs","label":"Chat servers"},{"id":"b","label":"Bob's app","tone":"blue"}],
+ "messages":[
+  {"from":"a","to":"api","label":"POST /media/upload-url","note":"Alice picks a 3 MB photo. Her app asks the stateless API servers for permission to upload."},
+  {"from":"api","to":"a","label":"presigned URL","dashed":true,"note":"The API server returns a short lived, signed S3 URL. No photo bytes touch our servers."},
+  {"from":"a","to":"s3","label":"PUT photo bytes","tone":"amber","note":"The app uploads the bytes straight to object storage."},
+  {"from":"s3","to":"a","label":"200 OK","dashed":true,"note":"Upload done."},
+  {"from":"a","to":"cs","label":"send {mediaUrl}","note":"Now a tiny chat message carrying only the link goes through the normal path: ids, Kafka, storage."},
+  {"from":"cs","to":"b","label":"message with mediaUrl","note":"Bob receives the small message instantly, maybe with a blurry thumbnail."},
+  {"from":"b","to":"s3","label":"GET photo","tone":"blue","note":"Bob's app downloads the photo from the nearest CDN edge."},
+  {"from":"s3","to":"b","label":"photo bytes","dashed":true,"tone":"amber","note":"Chat servers stay light and fast because heavy bytes never pass through them."}
+ ]}
+</script></div>
+</section>
+
+<section class="topic" id="chat-storage">
+  <h2>Chat app · message ids and storage</h2>
+  <p class="sub">Unique, time sortable ids are their own little design problem.</p>
+  <p>Your notes say a message has a message id (unique and chronologically sorted), a timestamp, from, to and content. Creating a unique id is itself a problem statement: MySQL can generate ids in sequence with auto increment, but with this much data we use NoSQL, where that does not exist. So an <strong>ID generator service</strong> is needed.</p>
+  <div class="callout fix"><strong>Correction to your notes</strong><p>Your scheme is process id (16 bits) + MAC address (16 bits) + timestamp (16 bits) + random (16 bits) = 64 bits. The problem is the timestamp: 16 bits only holds 65,536 values, so even counting in seconds it wraps around after about 18 hours, and ids stop being sortable or even unique. Putting the timestamp last also means ids do not sort by time. Use Twitter's <strong>Snowflake</strong> layout instead:</p></div>
+  <pre class="diagram"> 0 | 41 bits: ms since custom epoch | 10 bits: machine id | 12 bits: sequence
+ ─   ──────────────────────────────   ───────────────────   ─────────────────
+sign   ~69 years before it wraps        1,024 generators      4,096 ids per ms per machine</pre>
+  <div class="viz" data-viz="snowflake"><script type="application/json">
+{"title":"Message id builder: Snowflake vs your notes' layout","hint":"Send messages, then switch layouts"}
+</script></div>
+  <p>Because the timestamp sits in the high bits, ids sort by time naturally. Each machine generates locally with no coordination, which is why it scales. Machine ids can be handed out by ZooKeeper, which your notes mention as the cluster manager that manages a cluster of machines (and Kubernetes for a cluster of containers).</p>
+  <h3>Which database for what</h3>
+  <table>
+    <thead><tr><th>Data</th><th>Store</th><th>Reasoning</th></tr></thead>
+    <tbody>
+      <tr><td>Messages</td><td>Cassandra (or HBase, which Facebook Messenger used)</td><td>Write heavy, append only, massive volume. Partition key <code>conversation_id</code>, clustering key <code>message_id</code> descending, so "latest 50 messages" is one sequential read.</td></tr>
+      <tr><td>Users, contacts, groups</td><td>MySQL</td><td>Relational and modest in size.</td></tr>
+      <tr><td>Flexible content like posts with likes and comments</td><td>MongoDB</td><td>Your notes: chosen when the schema is dynamic, and nested JSON documents fit well.</td></tr>
+      <tr><td>Images, audio, video</td><td>S3 or HDFS</td><td>Stored in distributed file storage; a link is generated and stored in the regular database.</td></tr>
+      <tr><td>Session map, presence, unread counts</td><td>Redis</td><td>Tiny, hot, constantly changing.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn"><strong>Common mistake</strong><p>Partitioning messages by <code>message_id</code>. Then loading one conversation touches every node. Always partition by the access pattern, and the access pattern here is "messages of conversation X, newest first".</p></div>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Loading a chat: good vs bad partition key","hint":"Pick a partition key",
+ "width":640,"height":300,
+ "intro":"Bob opens his chat with Alice and needs the latest 50 messages. Compare the two partition keys.",
+ "nodes":[
+  {"id":"app","shape":"user","x":70,"y":140,"label":"Bob opens chat X"},
+  {"id":"co","x":240,"y":150,"w":120,"label":"Coordinator","sub":"query router"},
+  {"id":"n1","shape":"db","x":480,"y":60,"w":140,"label":"Node 1","tone":"amber"},
+  {"id":"n2","shape":"db","x":480,"y":150,"w":140,"label":"Node 2","tone":"amber"},
+  {"id":"n3","shape":"db","x":480,"y":240,"w":140,"label":"Node 3","tone":"amber"}
+ ],
+ "edges":[{"from":"app","to":"co"},{"from":"co","to":"n1"},{"from":"co","to":"n2"},{"from":"co","to":"n3"}],
+ "scenarios":[
+  {"label":"Key: conversation_id","steps":[
+    {"caption":"With <code>conversation_id</code> as the partition key, all of chat X lives on one node, sorted by message id.","set":{"n2":{"badge":"all of chat X","badgeTone":"green"}},"packets":[{"from":"app","to":"co","label":"latest 50"}]},
+    {"caption":"Hash of chat X points to Node 2. One partition, one sequential read of the newest 50 rows.","packets":[{"from":"co","to":"n2","label":"X, 50"},{"from":"n2","to":"co","label":"50 msgs","delay":1100},{"from":"co","to":"app","delay":2200,"tone":"green"}],"then":{"app":{"badge":"fast","badgeTone":"green"}}}
+  ]},
+  {"label":"Key: message_id","steps":[
+    {"caption":"With <code>message_id</code> as the key, chat X's messages are scattered across every node.","set":{"n1":{"badge":"some of X","badgeTone":"red"},"n2":{"badge":"some of X","badgeTone":"red"},"n3":{"badge":"some of X","badgeTone":"red"}},"packets":[{"from":"app","to":"co","label":"latest 50"}]},
+    {"caption":"The coordinator must ask <b>every node</b>, wait for the slowest, then merge and sort. At hundreds of nodes this is painfully slow.","packets":[{"from":"co","to":"n1","label":"X?"},{"from":"co","to":"n2","label":"X?"},{"from":"co","to":"n3","label":"X?"},{"from":"n1","to":"co","delay":1100},{"from":"n2","to":"co","delay":1300},{"from":"n3","to":"co","delay":1900,"dur":1400}],"then":{"co":{"badge":"merge + sort","badgeTone":"red"}}},
+    {"caption":"Rule of thumb: partition by how you read. Here the read is always one conversation, newest first.","packets":[{"from":"co","to":"app","tone":"red"}],"then":{"app":{"badge":"slow","badgeTone":"red"}}}
+  ]}
+ ]}
+</script></div>
+  <div class="callout fix"><strong>Correction to your notes</strong><p>Your notes list "consumes from Kafka, single topic (tough)" as a challenge. The fix is that a topic has many partitions: key every message by <code>conversation_id</code>, so all messages of one chat land on one partition and stay in order, while different chats spread across partitions for parallelism. Remember, Kafka orders only within a partition, never across a whole topic.</p></div>
+</section>
+
+<section class="topic" id="chat-groups-presence">
+  <h2>Chat app · groups, sync, presence and encryption</h2>
+  <p class="sub">The features interviewers love to poke at once the basic flow works.</p>
+  <h3>Group chat</h3>
+  <p>Your notes draw a chat server fanning one message out to the message queues of members B and C, with a lookup service and an ID generator beside it. The key insights:</p>
+  <ul>
+    <li><strong>Number of messages published ∝ group size.</strong> One message in a 500 person group is 499 deliveries. This is why WhatsApp caps group sizes.</li>
+    <li>A <strong>map from group id to the list of user ids</strong> gives constant time lookup of who to deliver to.</li>
+    <li><strong>Ordering</strong> is taken care of by the unique, chronologically sorted message id, and by keeping each group on one Kafka partition.</li>
+    <li>For huge channels (Telegram channels, Slack workspaces) switch from push per member to "store once, members pull on open", the same fan out on write versus fan out on read trade off as a news feed.</li>
+  </ul>
+  <h3>Message sync across devices</h3>
+  <p>Your notes list phone online, tablet, laptop on or off. Each device keeps a <strong>cursor</strong>: the last message id it has seen per conversation. When a device reconnects it asks "give me everything after my cursor" from storage, with a caching layer in front for recent messages. Cloud storage and a backup system cover full restores.</p>
+  <h3>Online and offline presence</h3>
+  <p>Your notes: an online status server checks active socket connections, retrieves the user id, and sets a boolean flag in persistent storage. Clients send a <strong>heartbeat</strong> every 30 seconds or so; if none arrives in time, mark them offline with a "last seen" timestamp. In a distributed system a health service keeps a check on other systems the same way, though as your notes warn, it might give stale information.</p>
+  <div class="callout tip"><strong>Interview tip</strong><p>Presence is expensive at scale because every status change fans out to all contacts. Say you would only push presence for conversations currently open on screen, and fetch it lazily otherwise.</p></div>
+  <h3>End to end encryption</h3>
+  <p>With the <strong>Signal protocol</strong> (used by WhatsApp), each device has its own key pairs and uploads public keys to the server. Senders establish a shared secret with the receiver's device using those keys, and a "double ratchet" derives a fresh key for every message. The server only ever stores and forwards ciphertext. Design consequences: the server cannot search message content, and multi device means encrypting once per recipient device.</p>
+  <h3>Push notifications</h3>
+  <p>When the lookup service says the receiver has no live socket, the consumer calls a notification service that talks to Apple Push Notification service or Firebase Cloud Messaging. With end to end encryption, the payload is often just "new message", and the app wakes up to fetch and decrypt.</p>
+</section>
+
+<section class="topic" id="recap">
+  <h2>Recap and practice questions</h2>
+  <p class="sub">Try answering out loud before you peek.</p>
+  <details class="qa"><summary>Why does the web crawler need a queue between the URL reader and the content loader?</summary><div class="ans"><p>The reader is fast and the loader is slow (network bound). Synchronous calls make the fast side wait, requests pile up and you get cascading failure. A queue like Kafka decouples them so each runs at its own pace and the loader scales horizontally by adding consumers.</p></div></details>
+  <details class="qa"><summary>BFS or DFS for a crawler, and why?</summary><div class="ans"><p>BFS, because we want comprehensive, level by level coverage and DFS can get lost in endlessly deep link chains. In practice it is a prioritized BFS with per host queues.</p></div></details>
+  <details class="qa"><summary>How do you avoid crawling the same URL twice across billions of URLs?</summary><div class="ans"><p>Normalize the URL, then check a sharded Bloom filter (a few bits per URL, no false negatives). Confirm "maybe seen" hits against the metadata store if exactness matters.</p></div></details>
+  <details class="qa"><summary>How do you make a crawler polite?</summary><div class="ans"><p>Respect robots.txt, keep one queue per host with a delay between requests, partition the URL topic by host so one worker owns a host, and back off on errors or slow responses.</p></div></details>
+  <details class="qa"><summary>What dominates the load in a ride sharing system?</summary><div class="ans"><p>Driver location pings: 3 million drivers every 4 seconds is about 750,000 writes per second, versus only a few hundred trip creations per second.</p></div></details>
+  <details class="qa"><summary>Why not keep driver locations in a QuadTree updated on every ping?</summary><div class="ans"><p>QuadTree updates can cause node splits and are expensive. Write pings to Redis (or a geohash index) and rebuild or refresh the QuadTree periodically, say every 30 seconds, for reads. Or use a geohash or H3 grid where updates are cheap.</p></div></details>
+  <details class="qa"><summary>How do you stop two drivers being assigned the same ride?</summary><div class="ans"><p>A conditional write on the trip state: move from REQUESTED to DRIVER_ASSIGNED only if the current state is REQUESTED. Only one accept can succeed. Keep trip state in a strongly consistent store.</p></div></details>
+  <details class="qa"><summary>Which parts of Uber are AP and which are CP?</summary><div class="ans"><p>Driver dots on the map and nearby search are AP (a few seconds stale is fine). Trip assignment, fare and payment are CP (must be correct).</p></div></details>
+  <details class="qa"><summary>Why is Dijkstra alone not enough for ETA?</summary><div class="ans"><p>Running it on a city scale live graph is too slow and its edge weights go stale. Precompute with graph partitioning or contraction hierarchies, update edge weights from live traffic, and correct the estimate with ML (DeepETA).</p></div></details>
+  <details class="qa"><summary>Why WebSockets instead of HTTP polling for chat?</summary><div class="ans"><p>Chat needs low latency, two way communication. Polling wastes connections and adds latency, long polling parks resources and is one directional. A WebSocket is one persistent, full duplex connection.</p></div></details>
+  <details class="qa"><summary>How does a message find the server holding the receiver's socket?</summary><div class="ans"><p>On connect, each chat server records <code>userId → serverId</code> in a session or lookup service (Redis). The message consumer looks the receiver up there and forwards the message to that server.</p></div></details>
+  <details class="qa"><summary>How do you guarantee message order in a chat?</summary><div class="ans"><p>Order per conversation, not globally: use time sortable Snowflake ids, key Kafka messages by conversation id so one chat stays on one partition, and store with message id as the clustering key.</p></div></details>
+  <details class="qa"><summary>What is wrong with a 16 bit timestamp inside a message id?</summary><div class="ans"><p>It wraps after 65,536 ticks (about 18 hours in seconds), breaking uniqueness and ordering. Snowflake uses 41 bits of milliseconds in the high bits, good for about 69 years and naturally sortable.</p></div></details>
+  <details class="qa"><summary>What partition key would you choose for messages in Cassandra?</summary><div class="ans"><p><code>conversation_id</code> as partition key, <code>message_id</code> as clustering key in descending order, so loading the latest page of a chat is a single partition read.</p></div></details>
+  <details class="qa"><summary>What happens if the receiver is offline?</summary><div class="ans"><p>The message is persisted in a waiting state and a push notification is sent through APNs or FCM. When the device reconnects it syncs everything after its last seen cursor and acks, which triggers the delivered tick.</p></div></details>
+  <details class="qa"><summary>How many chat servers for 500 million DAU, and why not one?</summary><div class="ans"><p>Assume 50 to 100 million concurrent sockets and 100K to 1M per server, so hundreds to around a thousand servers. Even if memory math said one box, you need many for availability, scaling and locality.</p></div></details>
+  <details class="qa"><summary>Why do large groups get expensive, and what do you do about it?</summary><div class="ans"><p>Deliveries grow with group size. Cap group size, and for very large channels store the message once and let members pull it when they open the channel instead of pushing to everyone.</p></div></details>
+</section>
+
+</main>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>

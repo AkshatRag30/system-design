@@ -1,0 +1,1241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phase 9 · Interview Mastery and Classic Problems</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/viz.js"></script>
+<style>
+.d rect.n{fill:var(--brand-soft);stroke:var(--brand);stroke-width:2}
+.d rect.g{fill:var(--green-soft);stroke:var(--green);stroke-width:2}
+.d rect.s{fill:var(--amber-soft);stroke:var(--amber);stroke-width:2}
+.d rect.b{fill:var(--blue-soft);stroke:var(--blue);stroke-width:2}
+.d text{fill:var(--ink);font-size:13px}
+.d text.t{font-weight:700}
+.d text.m{fill:var(--muted);font-size:11.5px}
+.d line,.d path.l{stroke:var(--muted);stroke-width:1.6;fill:none}
+.d circle.v{fill:var(--paper);stroke:var(--brand);stroke-width:2}
+.d .ah{fill:var(--muted)}
+</style>
+</head>
+<body data-phase="9">
+<div class="layout">
+<nav class="toc"></nav>
+<main>
+
+<div class="hero">
+  <div class="kicker">Phase 9 of 9 · Expert</div>
+  <h1>Interview Mastery and Classic Problems</h1>
+  <p>You have the building blocks. Now let us turn them into offers. This phase gives you the 45 minute playbook, what interviewers secretly score, the cheat sheets worth memorizing, ten classic designs done compactly but completely, and a four week plan to tie the whole roadmap together.</p>
+  <div class="meta"><span>~90 min read</span><span>18 topics</span><span>10 classic designs</span><span>4 week plan</span></div>
+</div>
+
+<!-- ============ PLAYBOOK ============ -->
+<section class="topic" id="playbook">
+  <h2>The 45 minute playbook</h2>
+  <p class="sub">A time budget keeps you from spending 30 minutes on requirements and never drawing a box.</p>
+  <p>Most candidates do not fail because they lack knowledge. They fail because they run out of time, or because they dive into a database schema before anyone agreed on what the product does. Treat the interview like a meeting you are running.</p>
+  <div class="viz" data-viz="interviewclock"><script type="application/json">
+{"title":"Your 45 minutes, played in fast forward","hint":"Play, jump phases, or click a block",
+ "modes":[
+  {"label":"Healthy pacing","end":"<b>Minute 45.</b> You covered every phase, went deep on two hard parts and closed with bottlenecks and monitoring. That is what a confident round looks like.",
+   "phases":[
+    {"from":0,"to":5,"name":"Clarify requirements","short":"Clarify","tone":"blue","produce":"3 to 5 functional features, the non functional goals, and what is out of scope.","example":"URL shortener: create link, redirect, optional alias and expiry. Redirects must be fast and always up."},
+    {"from":5,"to":10,"name":"Estimate","short":"Estimate","tone":"amber","produce":"DAU, read and write QPS, peak, storage per year, plus one conclusion from the numbers.","example":"1,200 writes per second, 120K reads per second, so this is read heavy and a cache pays off."},
+    {"from":10,"to":13,"name":"API","short":"API","tone":"green","produce":"The two or three core endpoints with parameters and responses.","example":"POST /urls returns a short URL, GET /{code} returns a 302 redirect."},
+    {"from":13,"to":17,"name":"Data model","short":"Data","tone":"brand","produce":"Entities, keys, database choice and the partition key.","example":"urls(code PK, long_url, created_at) in a key value store, partitioned by code."},
+    {"from":17,"to":27,"name":"High level design","short":"High level design","tone":"blue","produce":"Boxes and arrows, then walk one write and one read end to end.","example":"Client, load balancer, URL service, Redis, KV store. Trace a create, then a redirect."},
+    {"from":27,"to":40,"name":"Deep dives","short":"Deep dives","tone":"red","produce":"Two hard parts in real detail, steered by the interviewer.","example":"How codes are generated without collisions, and how the cache stays hot for viral links."},
+    {"from":40,"to":45,"name":"Wrap up","short":"Wrap up","tone":"green","produce":"Bottlenecks, failure modes, monitoring, and what you would do with more time.","example":"The key generation service is a single point of failure, so run two with separate key ranges."}
+   ]},
+  {"label":"Typical failure: lost in requirements","end":"<b>Minute 45.</b> Time ran out during the first deep dive and there was no wrap up at all. The interviewer never saw depth or trade offs, which are exactly what gets scored.",
+   "phases":[
+    {"from":0,"to":20,"name":"Clarify requirements (way too long)","short":"Clarify, clarify, clarify","tone":"red","produce":"Twenty minutes debating edge cases like custom domains and link previews.","example":"Nobody has drawn a single box yet, and a third of the interview is gone."},
+    {"from":20,"to":28,"name":"Estimate (rushed and unused)","short":"Estimate","tone":"amber","produce":"Numbers computed, but never used to justify a decision.","example":"You found 120K reads per second, then forgot to add a cache."},
+    {"from":28,"to":31,"name":"API","short":"API","tone":"green","produce":"Endpoints squeezed in.","example":"Fine, but the clock is now the real problem."},
+    {"from":31,"to":34,"name":"Data model","short":"Data","tone":"brand","produce":"A schema with no partition key discussion.","example":"The interviewer has to ask how this scales."},
+    {"from":34,"to":43,"name":"High level design","short":"High level","tone":"blue","produce":"One big box labelled backend, drawn in a hurry.","example":"No end to end walk through of a read or a write."},
+    {"from":43,"to":45,"name":"Deep dives (2 minutes)","short":"Deep","tone":"red","produce":"Barely started.","example":"This is where senior signal lives, and it got two minutes."}
+   ]}
+ ]}
+</script></div>
+  <table>
+    <thead><tr><th>Minutes</th><th>Phase</th><th>What you produce</th></tr></thead>
+    <tbody>
+      <tr><td>0 to 5</td><td>Clarify requirements</td><td>A short list of functional features (3 to 5), non functional goals (latency, availability, consistency), and what is out of scope.</td></tr>
+      <tr><td>5 to 10</td><td>Estimate</td><td>DAU, read and write QPS, peak QPS, storage per year, bandwidth. One design conclusion from the numbers.</td></tr>
+      <tr><td>10 to 13</td><td>API</td><td>Core endpoints with parameters and responses.</td></tr>
+      <tr><td>13 to 17</td><td>Data model</td><td>Entities, keys, choice of database, partition key.</td></tr>
+      <tr><td>17 to 27</td><td>High level design</td><td>Boxes and arrows, then walk one write and one read end to end.</td></tr>
+      <tr><td>27 to 40</td><td>Deep dives</td><td>Two hard parts, in detail. Let the interviewer steer.</td></tr>
+      <tr><td>40 to 45</td><td>Wrap up</td><td>Bottlenecks, failure modes, monitoring, what you would do with more time.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout tip"><strong>Interview tip</strong><p>Write the requirements and numbers in a corner of the whiteboard and keep them visible. When you make a decision later, point at them: "since we said reads outnumber writes 100 to 1, I will put a cache here." That single habit makes your design feel justified instead of memorized.</p></div>
+</section>
+
+<section class="topic" id="scoring">
+  <h2>What interviewers actually score</h2>
+  <p class="sub">Six things, and only one of them is "the design".</p>
+  <div class="grid2">
+    <div class="card"><h4>1 · Requirements clarity</h4><p>Did you ask good questions, scope the problem and separate functional from non functional?</p></div>
+    <div class="card"><h4>2 · Estimation</h4><p>Are your numbers in the right order of magnitude, and did they drive a decision?</p></div>
+    <div class="card"><h4>3 · High level design</h4><p>Is it complete, does a request flow end to end, and are components sensible?</p></div>
+    <div class="card"><h4>4 · Depth</h4><p>Can you go deep on at least one or two components: data partitioning, consistency, caching, failure?</p></div>
+    <div class="card"><h4>5 · Trade offs</h4><p>Do you name alternatives and say why you picked one? Senior candidates are judged mostly here.</p></div>
+    <div class="card"><h4>6 · Communication</h4><p>Do you think out loud, check in, and respond well to hints instead of defending a bad idea?</p></div>
+  </div>
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"Score a mock interview like an interviewer would","hint":"Rate each area from 1 to 4",
+ "inputs":[
+  {"id":"req","label":"Requirements clarity","min":1,"max":4,"value":3},
+  {"id":"est","label":"Estimation","min":1,"max":4,"value":3},
+  {"id":"hld","label":"High level design","min":1,"max":4,"value":3},
+  {"id":"dep","label":"Depth","min":1,"max":4,"value":2},
+  {"id":"tro","label":"Trade offs","min":1,"max":4,"value":2},
+  {"id":"com","label":"Communication","min":1,"max":4,"value":3}
+ ],
+ "outputs":[
+  {"label":"Average score","expr":"(req+est+hld+dep+tro+com)/6","format":"fixed2","bar":"(req+est+hld+dep+tro+com)/24","tone":"brand"},
+  {"label":"Likely signal","expr":"(function(a){return a>=3.4?'Strong hire':a>=2.9?'Hire':a>=2.4?'Lean no hire':'No hire'})((req+est+hld+dep+tro+com)/6)","tone":"green","note":"'A single 1 in any area often sinks the round, even with a decent average.'"},
+  {"label":"Work on this first","expr":"[['Requirements',req],['Estimation',est],['High level design',hld],['Depth',dep],['Trade offs',tro],['Communication',com]].sort(function(a,b){return a[1]-b[1]})[0][0]","tone":"amber"},
+  {"label":"Senior bar","expr":"(dep>=3&&tro>=3)?'Met':'Not yet'","tone":"red","note":"(dep>=3&&tro>=3)?'Depth and trade offs are both strong, which is what separates senior candidates.':'Seniors are judged mostly on depth and trade offs. Get both to 3 or more.'"}
+ ],
+ "presets":[
+  {"label":"Knows it all, says nothing","values":{"req":2,"est":3,"hld":4,"dep":4,"tro":3,"com":1}},
+  {"label":"Jumped straight to Kafka","values":{"req":1,"est":1,"hld":3,"dep":3,"tro":2,"com":3}},
+  {"label":"Solid senior","values":{"req":4,"est":3,"hld":4,"dep":4,"tro":4,"com":4}}
+ ],
+ "caption":"This is a rough rubric, not an official formula, but it mirrors how feedback forms are structured: six areas, and only one of them is the diagram itself."}
+</script></div>
+  <h3>Phrases that work</h3>
+  <ul>
+    <li>"Before I design, let me confirm the scope. Should I focus on X and Y and treat Z as out of scope?"</li>
+    <li>"The main trade off here is between A and B. Given our requirement of low latency, I would pick A, and accept that B gets harder."</li>
+    <li>"There are two ways to do this. Let me sketch both quickly, then choose."</li>
+    <li>"This component is a single point of failure, so I would replicate it."</li>
+    <li>"I would start simple and evolve: one database first, then read replicas, then sharding when we hit the write limit."</li>
+    <li>"Is there a part you would like me to go deeper on?"</li>
+  </ul>
+  <h3>Red flags to avoid</h3>
+  <ul>
+    <li>Jumping to a solution (or a specific technology) before understanding the problem.</li>
+    <li>Using buzzwords without explaining them ("we will use Kafka" with no reason).</li>
+    <li>Ignoring the numbers you just calculated.</li>
+    <li>Designing one giant box labelled "backend".</li>
+    <li>Never mentioning failure, consistency or trade offs.</li>
+    <li>Arguing with the interviewer's hint instead of exploring it.</li>
+    <li>Silence. If you are thinking, say what you are thinking.</li>
+  </ul>
+</section>
+
+<section class="topic" id="curveballs">
+  <h2>Handling "what if it fails?" and "scale it 10x"</h2>
+  <p class="sub">The two follow ups you will hear in almost every round.</p>
+  <h3>"What if this component fails?"</h3>
+  <p>Walk through a checklist calmly. For any box on your diagram:</p>
+  <ol>
+    <li><strong>Is it stateless?</strong> Then run several behind a load balancer with health checks. A dead one is simply removed.</li>
+    <li><strong>Is it stateful (DB, cache, queue)?</strong> Replicate it. Explain leader and follower, failover, and what data could be lost (replication lag).</li>
+    <li><strong>What does the caller do?</strong> Timeouts, retries with exponential backoff and jitter, circuit breakers, and idempotency so retries are safe.</li>
+    <li><strong>Can we degrade gracefully?</strong> Serve stale cache, hide a feature, queue the work for later.</li>
+    <li><strong>Whole region down?</strong> Multi region with DNS failover, and say whether you run active active or active passive.</li>
+  </ol>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Break a box and walk the checklist","hint":"Pick a failure to inject","width":640,"height":330,
+ "nodes":[
+  {"id":"c","shape":"user","x":55,"y":150,"label":"Users"},
+  {"id":"lb","x":180,"y":150,"label":"Load balancer","w":118,"tone":"blue","sub":"health checks"},
+  {"id":"a1","x":330,"y":80,"label":"App server 1","w":118,"tone":"green","sub":"stateless"},
+  {"id":"a2","x":330,"y":230,"label":"App server 2","w":118,"tone":"green","sub":"stateless"},
+  {"id":"cache","x":500,"y":55,"label":"Redis cache","w":118,"tone":"amber"},
+  {"id":"db","shape":"db","x":500,"y":170,"label":"Primary DB","w":110,"tone":"amber"},
+  {"id":"rep","shape":"db","x":500,"y":280,"label":"Replica","w":110,"h":50,"tone":"muted"}
+ ],
+ "edges":[
+  {"from":"c","to":"lb"},
+  {"from":"lb","to":"a1"},
+  {"from":"lb","to":"a2"},
+  {"from":"a1","to":"cache"},
+  {"from":"a1","to":"db"},
+  {"from":"a2","to":"db"},
+  {"from":"db","to":"rep","label":"replication","dashed":true,"lx":44}
+ ],
+ "scenarios":[
+  {"label":"App server dies","steps":[
+   {"caption":"Normal traffic: the load balancer spreads requests across both app servers.","packets":[{"from":"c","to":"lb","label":"req"},{"from":"lb","to":"a1","delay":900},{"from":"lb","to":"a2","delay":1300}]},
+   {"caption":"App server 1 crashes. Because it is <b>stateless</b>, nothing is lost except the requests it was handling right now.","set":{"a1":{"down":true}}},
+   {"caption":"Health checks fail, so the load balancer removes it from the pool. Every request now goes to server 2, and autoscaling adds a replacement.","edgeSet":{"lb>a1":{"hidden":true}},"packets":[{"from":"c","to":"lb","count":3,"gap":350},{"from":"lb","to":"a2","count":3,"gap":350,"delay":900},{"from":"a2","to":"db","delay":2000}]}
+  ]},
+  {"label":"Primary DB dies","steps":[
+   {"caption":"Writes go to the primary, which streams them to the replica a little later. That gap is <b>replication lag</b>.","packets":[{"from":"a1","to":"db","label":"write"},{"from":"db","to":"rep","label":"copy","delay":1000,"dur":1400}]},
+   {"caption":"The primary crashes. Any write it acknowledged but had not yet shipped is at risk: say this out loud.","set":{"db":{"down":true}}},
+   {"caption":"Failover: the replica is promoted to leader and the apps reconnect. Expect seconds of write errors, which callers absorb with retries.","set":{"rep":{"label":"New primary","tone":"green","badge":"leader","hl":true}},"edgeSet":{"a1>db":{"hidden":true},"a2>db":{"hidden":true}},"packets":[{"from":"a1","to":"rep","label":"write","delay":300},{"from":"a2","to":"rep","label":"write","delay":700}]}
+  ]},
+  {"label":"Cache dies, degrade","steps":[
+   {"caption":"Most reads are served by Redis, so the database stays calm.","packets":[{"from":"a1","to":"cache","label":"get","count":3,"gap":300},{"from":"cache","to":"a1","label":"hit","delay":1100,"tone":"green"}]},
+   {"caption":"Redis goes down. Every read now falls through to the database, which can suddenly see ten times its normal load.","set":{"cache":{"down":true},"db":{"badge":"load x10","badgeTone":"red"}},"packets":[{"from":"a1","to":"db","count":5,"gap":180,"tone":"red"},{"from":"a2","to":"db","count":5,"gap":180,"tone":"red"}]},
+   {"caption":"Degrade gracefully: coalesce identical requests, shed non critical reads with a circuit breaker, and serve slightly stale data rather than failing everything.","set":{"db":{"badge":"protected","badgeTone":"green"},"a1":{"badge":"breaker open","badgeTone":"amber"}},"packets":[{"from":"a2","to":"db","count":2,"gap":400}]}
+  ]},
+  {"label":"Slow dependency, retry","steps":[
+   {"caption":"A call to the database hangs. Without a <b>timeout</b>, threads pile up and server 1 dies too.","packets":[{"from":"a1","to":"db","label":"query","lost":true,"dur":1600}],"then":{"a1":{"badge":"timeout 500 ms","badgeTone":"amber"}}},
+   {"caption":"Retry with exponential backoff and jitter, so thousands of clients do not retry in lockstep.","packets":[{"from":"a1","to":"db","label":"retry 1","delay":400,"lost":true},{"from":"a1","to":"db","label":"retry 2","delay":1800,"tone":"green"}],"then":{"a1":{"badge":"ok on retry","badgeTone":"green"}}},
+   {"caption":"Retries are only safe if the operation is <b>idempotent</b>, so writes carry an idempotency key and a second attempt cannot double apply."}
+  ]}
+ ]}
+</script></div>
+  <h3>"How would you scale this 10x?"</h3>
+  <p>Do not just say "add more servers". Recompute the bottleneck. Ask which resource hits its limit first at 10x:</p>
+  <table>
+    <thead><tr><th>Bottleneck</th><th>Typical move</th></tr></thead>
+    <tbody>
+      <tr><td>App servers CPU</td><td>Horizontal scaling (they are stateless, right?), autoscaling.</td></tr>
+      <tr><td>DB reads</td><td>Cache (Redis), read replicas, CDN for static content.</td></tr>
+      <tr><td>DB writes</td><td>Sharding by a good key, batching, async writes through a queue, switch to a write optimized store (LSM based like Cassandra).</td></tr>
+      <tr><td>Hot keys</td><td>Key splitting, local caches, request coalescing.</td></tr>
+      <tr><td>Fan out</td><td>Hybrid push and pull, precomputation.</td></tr>
+      <tr><td>Network across regions</td><td>Geo partitioning, edge caching, data locality.</td></tr>
+    </tbody>
+  </table>
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"Scale it 10x: which resource breaks first?","hint":"Drag the growth slider",
+ "inputs":[
+  {"id":"qps","label":"Peak requests per second today","min":100,"max":1000000,"log":true,"value":5000,"format":"num"},
+  {"id":"rd","label":"Share of requests that are reads","min":50,"max":99,"value":90,"format":"pct100"},
+  {"id":"hit","label":"Cache hit rate","min":0,"max":99,"value":80,"format":"pct100"},
+  {"id":"g","label":"Growth multiplier","min":1,"max":20,"value":10,"unit":"x"}
+ ],
+ "outputs":[
+  {"label":"New peak load","expr":"qps*g","format":"num","unit":"req/s","tone":"brand"},
+  {"label":"App servers needed","expr":"ceil(qps*g/2000)","format":"int","note":"'at about 2K req/s each, plus 30% headroom: '+ceil(qps*g/2000*1.3)"},
+  {"label":"DB reads after cache","expr":"qps*g*rd/100*(1-hit/100)","format":"num","unit":"per s","tone":"blue","bar":"qps*g*rd/100*(1-hit/100)/20000","note":"qps*g*rd/100*(1-hit/100)>20000?'Over one box: add read replicas or raise the hit rate.':'One primary plus replicas copes.'"},
+  {"label":"DB writes","expr":"qps*g*(1-rd/100)","format":"num","unit":"per s","tone":"red","bar":"qps*g*(1-rd/100)/5000","note":"qps*g*(1-rd/100)>5000?'Beyond one primary: shard, batch, or queue the writes.':'A single primary still handles this.'"},
+  {"label":"First bottleneck","expr":"qps*g*(1-rd/100)>5000?'DB writes':qps*g*rd/100*(1-hit/100)>20000?'DB reads':'None yet'","tone":"amber"}
+ ],
+ "presets":[
+  {"label":"Read heavy feed","values":{"qps":20000,"rd":98,"hit":95,"g":10}},
+  {"label":"Write heavy logging","values":{"qps":5000,"rd":60,"hit":50,"g":10}},
+  {"label":"Small startup","values":{"qps":300,"rd":90,"hit":80,"g":10}}
+ ],
+ "caption":"Assumptions for a rough answer: one app server handles about 2,000 requests per second, one relational primary about 5,000 writes and 20,000 reads per second. The point is the habit: recompute, then name the resource that breaks first."}
+</script></div>
+</section>
+
+<!-- ============ CHEAT SHEETS ============ -->
+<section class="topic" id="component-chooser">
+  <h2>Component chooser cheat sheet</h2>
+  <p class="sub">"When should I use what?" answered in one table.</p>
+  <div class="viz" data-viz="chooser"><script type="application/json">
+{"title":"Component chooser: answer, then defend it","hint":"Click an answer"}
+</script></div>
+  <table>
+    <thead><tr><th>Need</th><th>Reach for</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Transactions, joins, strong consistency</td><td>PostgreSQL, MySQL</td><td>ACID, mature, great up to a few TB per shard.</td></tr>
+      <tr><td>Global SQL with strong consistency</td><td>Spanner, CockroachDB</td><td>Horizontally scalable ACID, at a latency cost.</td></tr>
+      <tr><td>Massive write throughput, time series, append only</td><td>Cassandra, ScyllaDB, HBase</td><td>LSM trees, linear horizontal scaling, tunable consistency.</td></tr>
+      <tr><td>Flexible schema documents</td><td>MongoDB, DynamoDB</td><td>JSON documents, easy evolution.</td></tr>
+      <tr><td>Simple key value lookups at scale</td><td>DynamoDB, Redis</td><td>Predictable single digit millisecond (or sub millisecond) reads.</td></tr>
+      <tr><td>Relationships and traversals</td><td>Neo4j, Neptune</td><td>Friends of friends, recommendations, fraud rings.</td></tr>
+      <tr><td>Analytics and aggregations</td><td>Columnar: BigQuery, Redshift, ClickHouse</td><td>Scan few columns over billions of rows.</td></tr>
+      <tr><td>Full text search, fuzzy matching</td><td>Elasticsearch, OpenSearch</td><td>Inverted index, relevance ranking.</td></tr>
+      <tr><td>Large files: images, video, backups</td><td>S3, GCS, HDFS</td><td>Cheap, durable blob storage. Keep only the link in your DB.</td></tr>
+      <tr><td>Hot reads, sessions, counters, leaderboards</td><td>Redis</td><td>In memory, rich data structures (sorted sets, geo, streams).</td></tr>
+      <tr><td>Simple ephemeral cache</td><td>Memcached</td><td>Multithreaded, minimal, no persistence.</td></tr>
+      <tr><td>Event streaming, replay, high throughput logs</td><td>Kafka</td><td>Durable partitioned log, consumer groups, ordering per partition.</td></tr>
+      <tr><td>Task queue with per message acks, routing</td><td>RabbitMQ, SQS</td><td>Work distribution, retries, dead letter queues.</td></tr>
+      <tr><td>Static assets and video near users</td><td>CDN (CloudFront, Akamai, Cloudflare)</td><td>Edge caching cuts latency and origin load.</td></tr>
+      <tr><td>Spread traffic across servers</td><td>L4 LB for raw TCP speed, L7 LB for HTTP routing</td><td>L7 can route by path, header or cookie.</td></tr>
+      <tr><td>Coordination, leader election, config</td><td>ZooKeeper, etcd</td><td>Consensus backed, small strongly consistent data.</td></tr>
+      <tr><td>Stream processing</td><td>Flink, Spark Streaming, Kafka Streams</td><td>Windows, aggregations, joins on live events.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="topic" id="numbers">
+  <h2>Numbers cheat sheet</h2>
+  <p class="sub">Rough figures that make your estimates believable.</p>
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Latency ladder","text":"Each step down the list is roughly an order of magnitude slower. Flip to linear scale and almost everything above a disk seek disappears.","viz":"bars","opts":{"title":"How slow is slow?","log":true,"items":[
+  {"label":"L1 cache reference","value":0.5,"display":"0.5 ns","tone":"green"},
+  {"label":"L2 cache reference","value":7,"display":"7 ns","tone":"green"},
+  {"label":"Main memory reference","value":100,"display":"100 ns","tone":"green"},
+  {"label":"Compress 1 KB","value":5000,"display":"~5 µs","tone":"blue"},
+  {"label":"SSD random read","value":50000,"display":"~50 µs","tone":"blue"},
+  {"label":"Read 1 MB from memory","value":250000,"display":"~250 µs","tone":"blue"},
+  {"label":"Round trip in one DC","value":500000,"display":"0.5 ms","tone":"amber"},
+  {"label":"Read 1 MB over 1 Gbps","value":10000000,"display":"~10 ms","tone":"amber"},
+  {"label":"Spinning disk seek","value":10000000,"display":"~10 ms","tone":"amber"},
+  {"label":"Read 1 MB from disk","value":25000000,"display":"~25 ms","tone":"red"},
+  {"label":"Round trip across continents","value":150000000,"display":"~150 ms","tone":"red"}],
+  "caption":"Memory is about 1,000 times faster than an SSD read, and a cross continent round trip costs as much as a million memory lookups. That is why caches and data locality matter."}},
+ {"label":"Throughput per node","text":"Ballpark capacity of one node. Use these to turn a QPS number into a box count.","viz":"bars","opts":{"title":"What one node can take (ops per second)","log":true,"items":[
+  {"label":"Elasticsearch queries","value":1000,"display":"~1K /s","tone":"amber"},
+  {"label":"Stateless web server","value":5000,"display":"~1K to 10K /s","tone":"blue"},
+  {"label":"Postgres or MySQL","value":10000,"display":"~5K to 20K /s","tone":"blue"},
+  {"label":"Cassandra writes","value":30000,"display":"~10K to 50K /s","tone":"green"},
+  {"label":"Redis simple ops","value":100000,"display":"~100K /s","tone":"green"},
+  {"label":"Kafka small messages","value":500000,"display":"~500K /s","tone":"brand"},
+  {"label":"WebSocket idle conns","value":1000000,"display":"~1M conns","tone":"brand"}],
+  "caption":"Example: 120K redirects per second is about one or two Redis nodes, but it would take a dozen database boxes without a cache."}},
+ {"label":"Per day to per second","text":"The shortcut: divide by 100,000 (a day is about 10 to the power 5 seconds).","viz":"calc","opts":{"title":"Daily volume to QPS and storage","inputs":[
+   {"id":"perday","label":"Events per day","min":100000,"max":100000000000,"log":true,"value":100000000,"format":"num"},
+   {"id":"peak","label":"Peak to average factor","min":1,"max":10,"value":3,"unit":"x"},
+   {"id":"sz","label":"Bytes per event","min":10,"max":10000000,"log":true,"value":1000,"format":"bytes"}],
+  "outputs":[
+   {"label":"Average per second","expr":"perday/86400","format":"num","tone":"brand"},
+   {"label":"Peak per second","expr":"perday/86400*peak","format":"num","tone":"red"},
+   {"label":"Storage per day","expr":"perday*sz","format":"bytes","tone":"amber"},
+   {"label":"Storage per year","expr":"perday*sz*365","format":"bytes","tone":"amber","note":"'over 10 years: about '+(function(b){var u=['B','KB','MB','GB','TB','PB','EB'],i=0;while(b>=1000&&i<6){b/=1000;i++}return b.toFixed(0)+' '+u[i]})(perday*sz*3650)"}],
+  "presets":[{"label":"1M per day","values":{"perday":1000000}},{"label":"100M per day","values":{"perday":100000000}},{"label":"1B per day","values":{"perday":1000000000}}]}},
+ {"label":"Availability nines","text":"Each extra nine cuts allowed downtime by ten times, and usually costs a lot more than ten times the effort.","viz":"calc","opts":{"title":"How much downtime does a nine buy?","inputs":[
+   {"id":"n","label":"Number of nines","min":1,"max":6,"value":3}],
+  "outputs":[
+   {"label":"Availability","expr":"(100-100*pow(10,-n)).toFixed(max(0,n-2))+'%'","tone":"green"},
+   {"label":"Downtime per year","expr":"pow(10,-n)*31536000","format":"time","tone":"red"},
+   {"label":"Downtime per month","expr":"pow(10,-n)*2628000","format":"time","tone":"amber"},
+   {"label":"Downtime per week","expr":"pow(10,-n)*604800","format":"time","tone":"blue"}],
+  "caption":"Three nines is about 8.8 hours a year, four nines about 53 minutes, five nines about 5 minutes."}}
+]}
+</script></div>
+  <h3>Latency (orders of magnitude)</h3>
+  <table>
+    <thead><tr><th>Operation</th><th>Time</th></tr></thead>
+    <tbody>
+      <tr><td>L1 cache reference</td><td>0.5 ns</td></tr>
+      <tr><td>L2 cache reference</td><td>7 ns</td></tr>
+      <tr><td>Main memory reference</td><td>100 ns</td></tr>
+      <tr><td>Compress 1 KB (fast codec)</td><td>~2 to 10 µs</td></tr>
+      <tr><td>SSD random read</td><td>~16 to 100 µs</td></tr>
+      <tr><td>Read 1 MB sequentially from memory</td><td>~250 µs (older figure in your notes; modern machines are faster)</td></tr>
+      <tr><td>Round trip within one data centre</td><td>~0.5 ms</td></tr>
+      <tr><td>Read 1 MB sequentially from network (1 Gbps)</td><td>~10 ms</td></tr>
+      <tr><td>Spinning disk seek</td><td>~10 ms</td></tr>
+      <tr><td>Read 1 MB sequentially from spinning disk</td><td>~20 to 30 ms</td></tr>
+      <tr><td>Round trip across continents</td><td>~150 ms</td></tr>
+    </tbody>
+  </table>
+  <h3>Throughput of common components (per node, rough)</h3>
+  <table>
+    <thead><tr><th>Component</th><th>Ballpark</th></tr></thead>
+    <tbody>
+      <tr><td>Redis</td><td>~100K simple ops/s per node (more with pipelining)</td></tr>
+      <tr><td>Postgres or MySQL on a good box</td><td>a few thousand to tens of thousands of simple QPS</td></tr>
+      <tr><td>Cassandra node</td><td>~10K to 50K writes/s</td></tr>
+      <tr><td>Kafka broker</td><td>hundreds of MB/s, hundreds of thousands of small messages/s</td></tr>
+      <tr><td>Stateless web server</td><td>~1K to 10K requests/s depending on work per request</td></tr>
+      <tr><td>WebSocket server</td><td>~100K to 1M concurrent idle connections</td></tr>
+      <tr><td>Elasticsearch node</td><td>hundreds to a few thousand queries/s</td></tr>
+    </tbody>
+  </table>
+  <h3>Conversions to memorize</h3>
+  <div class="grid2">
+    <div class="card"><h4>Time</h4><p>1 day = 86,400 s ≈ 10<sup>5</sup> s<br>1 month ≈ 2.6 × 10<sup>6</sup> s<br>1 year ≈ 3.15 × 10<sup>7</sup> s</p></div>
+    <div class="card"><h4>QPS shortcuts</h4><p>1M per day ≈ 12/s<br>100M per day ≈ 1,200/s<br>1B per day ≈ 12,000/s</p></div>
+    <div class="card"><h4>Storage shortcuts</h4><p>1M × 1 KB = 1 GB<br>1B × 1 KB = 1 TB<br>1B × 1 MB = 1 PB</p></div>
+    <div class="card"><h4>Typical sizes</h4><p>Tweet or chat text ≈ 100 to 300 B<br>Metadata row ≈ 1 KB<br>Photo ≈ 200 KB to 2 MB<br>1 min HD video ≈ 50 to 100 MB</p></div>
+    <div class="card"><h4>Availability</h4><p>99.9% ≈ 8.8 h/year down<br>99.99% ≈ 53 min/year<br>99.999% ≈ 5 min/year</p></div>
+    <div class="card"><h4>Base62 key space</h4><p>62<sup>6</sup> ≈ 57 billion<br>62<sup>7</sup> ≈ 3.5 trillion</p></div>
+  </div>
+</section>
+
+<!-- ============ CLASSIC DESIGNS ============ -->
+<section class="topic" id="url-shortener">
+  <h2>Design a URL shortener</h2>
+  <p class="sub">TinyURL or bit.ly. The classic warm up, and a great place to show clean estimation.</p>
+  <h3>Requirements</h3>
+  <p><strong>Functional:</strong> create a short link for a long URL, redirect short to long, optional custom alias and expiry. <strong>Non functional:</strong> very low redirect latency, high availability, short links must not be guessable in sequence, read heavy (about 100 reads per write).</p>
+  <h3>Estimates</h3>
+  <pre><code>writes   100 M new links/day ≈ 1,200/s
+reads    100:1 ratio         ≈ 120,000/s  (peak ~250K/s)
+records  100 M × 365 × 10 years ≈ 365 B links
+storage  365 B × 500 B ≈ 180 TB over 10 years
+key len  62^7 ≈ 3.5 trillion > 365 B  → 7 base62 characters is plenty</code></pre>
+  <h3>API</h3>
+  <pre><code>POST /urls      {longUrl, customAlias?, expiresAt?} → {shortUrl}
+GET  /{code}    → 301 or 302 redirect to longUrl</code></pre>
+  <h3>Data model</h3>
+  <p><code>urls(code PK, long_url, user_id, created_at, expires_at)</code> in a key value store like DynamoDB or Cassandra. Access is always by <code>code</code>, so it shards perfectly.</p>
+  <div class="flow"><span class="box b">Client</span><span class="arrow">→</span><span class="box">LB</span><span class="arrow">→</span><span class="box">URL service</span><span class="arrow">→</span><span class="box alt">Redis cache</span><span class="arrow">→</span><span class="box store">KV store</span></div>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"URL shortener: create, redirect, and the 301 question","hint":"Pick a request","width":640,"height":330,
+ "nodes":[
+  {"id":"c","shape":"user","x":55,"y":150,"label":"Browser"},
+  {"id":"lb","x":170,"y":150,"label":"Load balancer","w":116,"tone":"blue"},
+  {"id":"svc","x":320,"y":150,"label":"URL service","sub":"keys in memory","w":122},
+  {"id":"cache","x":480,"y":60,"label":"Redis cache","sub":"hot 20% of links","w":130,"tone":"amber"},
+  {"id":"kv","shape":"db","x":480,"y":180,"label":"KV store","w":110,"tone":"amber"},
+  {"id":"kgs","x":320,"y":275,"label":"Key generation","sub":"unused 7 char keys","w":140,"tone":"green"},
+  {"id":"q","shape":"queue","x":560,"y":285,"label":"Kafka","sub":"click events","w":110,"tone":"muted"}
+ ],
+ "edges":[
+  {"from":"c","to":"lb"},
+  {"from":"lb","to":"svc"},
+  {"from":"svc","to":"cache"},
+  {"from":"svc","to":"kv"},
+  {"from":"kgs","to":"svc","label":"batch of 1,000","lx":44},
+  {"from":"svc","to":"q","dashed":true}
+ ],
+ "scenarios":[
+  {"label":"Create a short link","steps":[
+   {"caption":"When a URL service instance starts, it grabs a batch of 1,000 pregenerated keys. No coordination is needed per request after this.","packets":[{"from":"kgs","to":"svc","label":"1,000 keys","shape":"square","tone":"green"}],"then":{"svc":{"badge":"1,000 keys","badgeTone":"green"}}},
+   {"caption":"A user submits a long URL with <code>POST /urls</code>.","packets":[{"from":"c","to":"lb","label":"POST"},{"from":"lb","to":"svc","delay":900}]},
+   {"caption":"The service pops a key from memory, so there are no collisions and no guessable sequence, then stores <code>code → long URL</code>.","set":{"svc":{"badge":"999 keys"}},"packets":[{"from":"svc","to":"kv","label":"aZ3k9Qx"}]},
+   {"caption":"The short URL goes back to the user. Writes are only about 1,200 per second, so this path is easy.","packets":[{"from":"svc","to":"lb","label":"short URL","tone":"green"},{"from":"lb","to":"c","delay":900,"tone":"green"}]}
+  ]},
+  {"label":"Redirect, cache hit","steps":[
+   {"caption":"Someone clicks the short link: <code>GET /aZ3k9Qx</code>.","packets":[{"from":"c","to":"lb","label":"GET"},{"from":"lb","to":"svc","delay":900}]},
+   {"caption":"The service checks Redis first. Hot links are almost always there, so this takes well under a millisecond.","packets":[{"from":"svc","to":"cache","label":"get"},{"from":"cache","to":"svc","label":"hit","delay":1000,"tone":"green"}]},
+   {"caption":"It answers with a 302 redirect and, off the hot path, drops a click event into Kafka for analytics.","packets":[{"from":"svc","to":"lb","label":"302","tone":"green"},{"from":"lb","to":"c","delay":900,"tone":"green"},{"from":"svc","to":"q","label":"click","tone":"muted","delay":300}]}
+  ]},
+  {"label":"Redirect, cache miss","steps":[
+   {"caption":"An old, rarely used link is clicked.","packets":[{"from":"c","to":"lb","label":"GET"},{"from":"lb","to":"svc","delay":900}]},
+   {"caption":"Redis misses, so the service reads the KV store by its key. One lookup, because the code is the partition key.","packets":[{"from":"svc","to":"cache","label":"get"},{"from":"cache","to":"svc","label":"miss","delay":1000,"tone":"red"},{"from":"svc","to":"kv","label":"read","delay":2000},{"from":"kv","to":"svc","delay":3000,"tone":"green"}]},
+   {"caption":"Cache aside: the service fills Redis so the next click is a hit, then redirects.","packets":[{"from":"svc","to":"cache","label":"fill","tone":"amber"},{"from":"svc","to":"lb","label":"302","tone":"green"},{"from":"lb","to":"c","delay":900,"tone":"green"}]}
+  ]},
+  {"label":"301 vs 302","steps":[
+   {"caption":"With a <b>301 permanent</b> redirect, the first click reaches us and the browser remembers the answer.","packets":[{"from":"c","to":"lb","label":"GET"},{"from":"lb","to":"svc","delay":900},{"from":"svc","to":"lb","delay":1900,"label":"301"},{"from":"lb","to":"c","delay":2800}],"then":{"c":{"badge":"cached","badgeTone":"amber"}}},
+   {"caption":"The next click never leaves the browser. Less load for us, but that click is invisible to analytics.","set":{"lb":{"dim":true},"svc":{"dim":true},"q":{"dim":true}}},
+   {"caption":"With a <b>302 temporary</b> redirect, every click comes back to us, so every click is counted. Most shorteners pick 302 for that reason.","set":{"lb":{"dim":false},"svc":{"dim":false},"q":{"dim":false},"c":{"badge":""}},"packets":[{"from":"c","to":"lb","label":"GET","count":2,"gap":700},{"from":"lb","to":"svc","delay":900,"count":2,"gap":700},{"from":"svc","to":"q","label":"click","delay":1900,"count":2,"gap":700}]}
+  ]}
+ ]}
+</script></div>
+  <h3>Key deep dive: generating the code</h3>
+  <div class="grid2">
+    <div class="card"><h4>Hash and truncate</h4><p>MD5 the long URL, take 7 base62 characters. Simple, but collisions need a check and retry loop.</p></div>
+    <div class="card"><h4>Counter plus base62</h4><p>A global counter converted to base62. No collisions, but sequential codes are guessable and the counter is a bottleneck.</p></div>
+    <div class="card"><h4>Key generation service (best)</h4><p>Pregenerate random unused 7 character keys offline and store them. Each app server grabs a batch of, say, 1,000 keys into memory. No collisions, no coordination on the hot path. If a server crashes, a few keys are wasted, which is fine.</p></div>
+  </div>
+  <div class="viz" data-viz="base62"><script type="application/json">
+{"title":"Base62 encoder: watch a counter become a short code","hint":"Type an id or press a button","start":125}
+</script></div>
+  <h3>Trade offs</h3>
+  <ul>
+    <li><strong>301 vs 302:</strong> 301 (permanent) lets browsers cache, which reduces load but loses click analytics. 302 keeps every click visible.</li>
+    <li>Cache the hottest 20% of links in Redis with LRU eviction; that serves the vast majority of reads.</li>
+    <li>Click analytics go asynchronously into Kafka, never on the redirect path.</li>
+  </ul>
+</section>
+
+<section class="topic" id="rate-limiter">
+  <h2>Design a rate limiter</h2>
+  <p class="sub">Protect services from abuse and overload, consistently across many servers.</p>
+  <h3>Requirements</h3>
+  <p><strong>Functional:</strong> limit requests per user, IP or API key (for example 100 requests per minute), return HTTP 429 with a <code>Retry-After</code> header when over. <strong>Non functional:</strong> adds less than a millisecond or two, works across a distributed fleet, fails open if the limiter itself is down (usually).</p>
+  <h3>Algorithms</h3>
+  <table>
+    <thead><tr><th>Algorithm</th><th>Idea</th><th>Pros and cons</th></tr></thead>
+    <tbody>
+      <tr><td>Token bucket</td><td>Bucket holds up to B tokens, refills at R per second, each request takes one.</td><td>Allows short bursts, memory tiny. The most common choice (AWS, Stripe).</td></tr>
+      <tr><td>Leaky bucket</td><td>Requests enter a queue drained at a fixed rate.</td><td>Smooth output, but bursts get delayed or dropped.</td></tr>
+      <tr><td>Fixed window counter</td><td>Count per minute bucket.</td><td>Simple, but allows 2× bursts at window edges.</td></tr>
+      <tr><td>Sliding window log</td><td>Store a timestamp per request.</td><td>Exact, but memory heavy.</td></tr>
+      <tr><td>Sliding window counter</td><td>Weighted blend of current and previous window counts.</td><td>Near exact, cheap. Great default.</td></tr>
+    </tbody>
+  </table>
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"Token bucket: bursts versus sustained traffic","hint":"Drag the sliders",
+ "inputs":[
+  {"id":"cap","label":"Bucket capacity B (tokens)","min":1,"max":200,"value":10},
+  {"id":"rate","label":"Refill rate R (tokens per second)","min":1,"max":100,"value":5},
+  {"id":"burst","label":"Burst: requests arriving at once","min":1,"max":500,"value":40},
+  {"id":"sus","label":"Then a steady rate (requests per second)","min":1,"max":200,"value":8}
+ ],
+ "outputs":[
+  {"label":"Burst allowed","expr":"min(cap,burst)","format":"int","tone":"green","bar":"min(cap,burst)/burst"},
+  {"label":"Burst rejected with 429","expr":"max(0,burst-cap)","format":"int","tone":"red","bar":"max(0,burst-cap)/burst"},
+  {"label":"Steady: allowed per second","expr":"min(sus,rate)","format":"int","tone":"blue","note":"sus>rate?(sus-rate)+' per second get 429 once the bucket is empty':'all of it, the bucket never runs dry'"},
+  {"label":"Empty to full again","expr":"cap/rate","format":"time","tone":"amber","note":"'only if traffic stops completely'"}
+ ],
+ "presets":[
+  {"label":"Strict API: 1 per second, no burst","values":{"cap":1,"rate":1,"burst":20,"sus":3}},
+  {"label":"Bursty mobile app","values":{"cap":50,"rate":5,"burst":40,"sus":4}},
+  {"label":"Abusive scraper","values":{"cap":10,"rate":2,"burst":500,"sus":200}}
+ ],
+ "caption":"Capacity B controls how big a burst you tolerate, refill rate R controls the long term average. Those are the two numbers to name when an interviewer asks how you would configure it."}
+</script></div>
+  <h3>Where it lives</h3>
+  <div class="flow"><span class="box b">Client</span><span class="arrow">→</span><span class="box">API gateway + limiter</span><span class="arrow">→</span><span class="box alt">Redis (counters)</span><span class="arrow">→</span><span class="box">Backend services</span></div>
+  <h3>Key deep dive: token bucket in Redis</h3>
+  <p>Store <code>tokens</code> and <code>last_refill_ts</code> per key. On each request, run a <strong>Lua script</strong> in Redis that refills based on elapsed time, checks, and decrements atomically. Atomicity matters: without it, two gateways reading at the same moment both see one token left and both allow the request.</p>
+  <pre><code>-- KEYS[1] = bucket key, ARGV = capacity, refill_rate, now
+local b = redis.call('HMGET', KEYS[1], 'tokens', 'ts')
+local tokens = tonumber(b[1]) or ARGV[1]
+local ts     = tonumber(b[2]) or ARGV[3]
+tokens = math.min(ARGV[1], tokens + (ARGV[3] - ts) * ARGV[2])
+if tokens &lt; 1 then return 0 end
+redis.call('HMSET', KEYS[1], 'tokens', tokens - 1, 'ts', ARGV[3])
+redis.call('EXPIRE', KEYS[1], 120)
+return 1</code></pre>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Distributed token bucket in Redis","hint":"Pick a scenario","width":640,"height":320,
+ "nodes":[
+  {"id":"c1","shape":"user","x":55,"y":80,"label":"Client A"},
+  {"id":"c2","shape":"user","x":55,"y":230,"label":"Client B"},
+  {"id":"g1","x":210,"y":80,"label":"Gateway 1","w":112,"tone":"blue"},
+  {"id":"g2","x":210,"y":240,"label":"Gateway 2","w":112,"tone":"blue"},
+  {"id":"r","x":390,"y":160,"label":"Redis","sub":"tokens: 5","w":112,"tone":"amber"},
+  {"id":"api","x":570,"y":160,"label":"Backend","w":100,"tone":"green"}
+ ],
+ "edges":[
+  {"from":"c1","to":"g1"},
+  {"from":"c2","to":"g2"},
+  {"from":"g1","to":"r"},
+  {"from":"g2","to":"r"},
+  {"from":"g1","to":"api","curve":-55},
+  {"from":"g2","to":"api","curve":55}
+ ],
+ "scenarios":[
+  {"label":"Under the limit","steps":[
+   {"caption":"Client A sends a request. Gateway 1 runs the Lua script in Redis with the user's bucket key.","packets":[{"from":"c1","to":"g1","label":"req"},{"from":"g1","to":"r","label":"EVAL","delay":900}]},
+   {"caption":"Redis refills by elapsed time, finds tokens, takes one and says allow. One round trip, well under a millisecond inside the data centre.","set":{"r":{"sub":"tokens: 4"}},"packets":[{"from":"r","to":"g1","label":"allow","tone":"green"}]},
+   {"caption":"The request continues to the backend.","packets":[{"from":"g1","to":"api","tone":"green"}]}
+  ]},
+  {"label":"Bucket empty, 429","steps":[
+   {"caption":"Client A has been hammering the API and the bucket is empty.","set":{"r":{"sub":"tokens: 0","tone":"red"}},"packets":[{"from":"c1","to":"g1","label":"req"},{"from":"g1","to":"r","label":"EVAL","delay":900}]},
+   {"caption":"The script returns deny. The gateway answers <b>429 Too Many Requests</b> with a Retry After header, and the backend never sees it.","packets":[{"from":"r","to":"g1","label":"deny","tone":"red"},{"from":"g1","to":"c1","label":"429","tone":"red","delay":900}]}
+  ]},
+  {"label":"Race without Lua","steps":[
+   {"caption":"One token left. Both gateways read the counter with a plain GET at the same moment.","set":{"r":{"sub":"tokens: 1"}},"packets":[{"from":"c1","to":"g1","label":"req"},{"from":"c2","to":"g2","label":"req"},{"from":"g1","to":"r","label":"GET","delay":900},{"from":"g2","to":"r","label":"GET","delay":900}]},
+   {"caption":"Both see 1 token, so both decide to allow.","packets":[{"from":"r","to":"g1","label":"1"},{"from":"r","to":"g2","label":"1"}]},
+   {"caption":"Both write 0 and both forward the request. Two requests spent one token: the limit leaks under load.","set":{"r":{"sub":"tokens: 0","badge":"overspent","badgeTone":"red"}},"packets":[{"from":"g1","to":"api","tone":"red"},{"from":"g2","to":"api","tone":"red"}]}
+  ]},
+  {"label":"Race with Lua","steps":[
+   {"caption":"Same race, but each gateway sends one EVAL. Redis is single threaded, so scripts run one after another, never interleaved.","set":{"r":{"sub":"tokens: 1"}},"packets":[{"from":"g1","to":"r","label":"EVAL"},{"from":"g2","to":"r","label":"EVAL","delay":150}]},
+   {"caption":"The first script takes the last token and allows. The second sees zero and denies. Exactly one request passes.","seq":true,"packets":[{"from":"r","to":"g1","label":"allow","tone":"green","then":{"r":{"sub":"tokens: 0"}}},{"from":"r","to":"g2","label":"deny","tone":"red"}],"then":{"r":{"sub":"tokens: 0"}}},
+   {"caption":"Gateway 1 forwards, gateway 2 returns 429.","packets":[{"from":"g1","to":"api","tone":"green"},{"from":"g2","to":"c2","label":"429","tone":"red"}]}
+  ]},
+  {"label":"Redis down","steps":[
+   {"caption":"Redis becomes unreachable. Now you must choose: fail open or fail closed.","set":{"r":{"down":true}}},
+   {"caption":"A normal feed API <b>fails open</b>: allow traffic rather than take the site down because the limiter broke.","set":{"c1":{"label":"Feed user"}},"packets":[{"from":"c1","to":"g1","label":"req"},{"from":"g1","to":"api","label":"allowed","delay":900,"tone":"green"}]},
+   {"caption":"Login <b>fails closed</b>: without a limiter, attackers could brute force passwords, so reject until Redis is back.","set":{"c2":{"label":"Login"}},"packets":[{"from":"c2","to":"g2","label":"req"},{"from":"g2","to":"c2","label":"503","delay":900,"tone":"red"}]}
+  ]}
+ ]}
+</script></div>
+  <h3>Trade offs</h3>
+  <ul>
+    <li>Central Redis is accurate but adds a network hop. For extreme scale, keep local counters and sync periodically, accepting slight overshoot.</li>
+    <li>Shard Redis by key; a hot key (one abusive client) lands on one shard, which is acceptable because we are blocking it anyway.</li>
+    <li>Fail open (allow traffic) if Redis is down for user facing APIs, fail closed for expensive or security sensitive ones like login.</li>
+  </ul>
+</section>
+
+<section class="topic" id="news-feed">
+  <h2>Design a news feed</h2>
+  <p class="sub">Facebook, Instagram, Twitter timelines. The fan out question in its purest form.</p>
+  <h3>Requirements</h3>
+  <p><strong>Functional:</strong> create posts, follow users, see a feed of posts from people you follow, newest or ranked. <strong>Non functional:</strong> feed loads in under ~200 ms, eventual consistency is fine (a post may take a few seconds to appear), very read heavy.</p>
+  <h3>Estimates</h3>
+  <pre><code>DAU 300 M, each opens the feed 10×/day → 3 B feed reads/day ≈ 35K/s (peak ~100K/s)
+posts 1 per user per day → 300 M/day ≈ 3,500 writes/s
+average 200 followers → fan out on write = 700K feed inserts/s</code></pre>
+  <h3>API and data</h3>
+  <pre><code>POST /posts {text, mediaIds}
+GET  /feed?cursor=...&amp;limit=20
+posts(post_id, author_id, created_at, ...)      follows(follower_id, followee_id)
+feed_cache: Redis list per user of recent post ids (keep ~500)</code></pre>
+  <h3>Key deep dive: fan out on write vs fan out on read</h3>
+  <div class="grid2">
+    <div class="card"><h4>Fan out on write (push)</h4><p>When Alice posts, a worker inserts the post id into every follower's feed cache. Reads are instant. Painful for celebrities: one post by someone with 100M followers means 100M writes.</p></div>
+    <div class="card"><h4>Fan out on read (pull)</h4><p>At read time, fetch recent posts from everyone you follow and merge. Writes are cheap, reads are slow when you follow many people.</p></div>
+    <div class="card"><h4>Hybrid (what real systems do)</h4><p>Push for normal users. For celebrities (followers above a threshold), skip fan out; at read time merge their latest posts into the precomputed feed. Also skip pushing to inactive users.</p></div>
+  </div>
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Fan out on write (push)","text":"Work happens when a post is written, so reading is a single cache lookup.","viz":"flow","opts":{"title":"Push: copy the post id into every follower's feed","width":640,"height":300,
+  "nodes":[
+   {"id":"a","shape":"user","x":50,"y":150,"label":"Alice"},
+   {"id":"p","x":175,"y":150,"label":"Post service","w":104},
+   {"id":"k","shape":"queue","x":300,"y":150,"label":"Kafka","w":96,"tone":"muted"},
+   {"id":"w","x":430,"y":150,"label":"Fan out workers","w":120,"tone":"blue"},
+   {"id":"f1","shape":"db","x":570,"y":60,"label":"Bob's feed","w":96,"tone":"amber"},
+   {"id":"f2","shape":"db","x":570,"y":150,"label":"Cara's feed","w":96,"tone":"amber"},
+   {"id":"f3","shape":"db","x":570,"y":240,"label":"Dev's feed","w":96,"tone":"amber"}],
+  "edges":[{"from":"a","to":"p"},{"from":"p","to":"k"},{"from":"k","to":"w"},{"from":"w","to":"f1"},{"from":"w","to":"f2"},{"from":"w","to":"f3"}],
+  "steps":[
+   {"caption":"Alice publishes a post. The post service saves it and emits an event to Kafka.","packets":[{"from":"a","to":"p","label":"post 77"},{"from":"p","to":"k","delay":900}]},
+   {"caption":"A fan out worker picks it up and looks up Alice's followers: Bob, Cara and Dev.","packets":[{"from":"k","to":"w"}],"then":{"w":{"badge":"3 followers"}}},
+   {"caption":"It pushes post id 77 onto each follower's feed list in Redis. Three followers means three writes.","packets":[{"from":"w","to":"f1","label":"77"},{"from":"w","to":"f2","label":"77","delay":150},{"from":"w","to":"f3","label":"77","delay":300}],"then":{"f1":{"badge":"+77"},"f2":{"badge":"+77"},"f3":{"badge":"+77"}}},
+   {"caption":"When Bob opens the app, his feed is already built: <b>one read</b>, a few milliseconds. The cost moved to write time.","set":{"f1":{"hl":true,"badge":"1 read","badgeTone":"green"}}}
+  ]}},
+ {"label":"Fan out on read (pull)","text":"Writing is cheap, but every feed load gathers and merges posts on the spot.","viz":"flow","opts":{"title":"Pull: gather posts from everyone Bob follows","width":640,"height":300,
+  "nodes":[
+   {"id":"b","shape":"user","x":50,"y":150,"label":"Bob"},
+   {"id":"fs","x":195,"y":150,"label":"Feed service","w":116,"tone":"blue"},
+   {"id":"p1","shape":"db","x":385,"y":60,"label":"Alice's posts","w":116,"tone":"amber"},
+   {"id":"p2","shape":"db","x":385,"y":150,"label":"Cara's posts","w":116,"tone":"amber"},
+   {"id":"p3","shape":"db","x":385,"y":240,"label":"Dev's posts","w":116,"tone":"amber"},
+   {"id":"rk","x":565,"y":150,"label":"Merge and rank","w":118,"tone":"green"}],
+  "edges":[{"from":"b","to":"fs"},{"from":"fs","to":"p1"},{"from":"fs","to":"p2"},{"from":"fs","to":"p3"},{"from":"fs","to":"rk","curve":-90}],
+  "steps":[
+   {"caption":"Bob opens his feed. Nothing is precomputed.","packets":[{"from":"b","to":"fs","label":"GET /feed"}]},
+   {"caption":"The feed service asks every account Bob follows for their recent posts. Three here, but follow 2,000 accounts and it is 2,000 lookups.","packets":[{"from":"fs","to":"p1","label":"recent"},{"from":"fs","to":"p2","label":"recent"},{"from":"fs","to":"p3","label":"recent"}]},
+   {"caption":"Results come back from every source, and the slowest one sets the latency.","packets":[{"from":"p1","to":"fs","tone":"green"},{"from":"p2","to":"fs","tone":"green","dur":1300},{"from":"p3","to":"fs","tone":"red","dur":2200,"label":"slow"}]},
+   {"caption":"Merge, rank, return 20 posts. Great for writers, painful for readers, and reads outnumber writes by far.","packets":[{"from":"fs","to":"rk","label":"merge"},{"from":"rk","to":"fs","delay":1000,"tone":"green"},{"from":"fs","to":"b","label":"20 posts","delay":2000,"tone":"green"}]}
+  ]}},
+ {"label":"Celebrity and hybrid","text":"Pick a scenario to see why pure push breaks for celebrities and how the hybrid fixes it.","viz":"flow","opts":{"title":"Hybrid fan out with a celebrity","width":640,"height":320,
+  "nodes":[
+   {"id":"a","shape":"user","x":55,"y":75,"label":"Alice","sub":"200 followers"},
+   {"id":"t","shape":"user","x":55,"y":235,"label":"Taylor","sub":"100M followers"},
+   {"id":"w","x":225,"y":80,"label":"Fan out workers","w":124,"tone":"blue"},
+   {"id":"cp","x":225,"y":240,"label":"Celebrity posts","sub":"pulled at read","w":124,"tone":"amber"},
+   {"id":"fc","shape":"db","x":405,"y":80,"label":"Bob's feed","w":110,"tone":"amber"},
+   {"id":"fs","x":405,"y":240,"label":"Feed service","w":112,"tone":"green"},
+   {"id":"b","shape":"user","x":575,"y":235,"label":"Bob"}],
+  "edges":[{"from":"a","to":"w"},{"from":"w","to":"fc"},{"from":"t","to":"cp"},{"from":"fs","to":"fc"},{"from":"fs","to":"cp"},{"from":"b","to":"fs"}],
+  "scenarios":[
+   {"label":"Normal user posts","steps":[
+    {"caption":"Alice has 200 followers, so pushing is cheap: 200 small writes.","packets":[{"from":"a","to":"w","label":"post"},{"from":"w","to":"fc","label":"id","delay":1000}],"then":{"fc":{"badge":"+1 id"}}}]},
+   {"label":"Celebrity with pure push","steps":[
+    {"caption":"Taylor posts and we try to push to all 100 million followers.","packets":[{"from":"t","to":"w","label":"post","tone":"red"}]},
+    {"caption":"That is 100 million feed writes for one post. At 1 million writes per second it takes almost two minutes, and everyone else's posts wait behind it.","set":{"w":{"tone":"red","badge":"100M writes","hl":true}},"packets":[{"from":"w","to":"fc","count":8,"gap":150,"tone":"red","dur":700}]}]},
+   {"label":"Celebrity with hybrid","steps":[
+    {"caption":"Taylor is above the follower threshold, so we <b>skip fan out</b> and just store the post where readers can pull it.","packets":[{"from":"t","to":"cp","label":"post","tone":"green"}],"then":{"cp":{"badge":"1 write","badgeTone":"green"}}},
+    {"caption":"The workers stay idle for this post. One write instead of 100 million.","set":{"w":{"dim":true}}}]},
+   {"label":"Bob reads the feed","steps":[
+    {"caption":"Bob opens the app. The feed service reads his precomputed feed of normal users.","packets":[{"from":"b","to":"fs","label":"GET"},{"from":"fs","to":"fc","label":"ids","delay":900},{"from":"fc","to":"fs","delay":1900,"tone":"green"}]},
+    {"caption":"It also pulls the latest posts of the few celebrities Bob follows. That is a handful of cached reads.","packets":[{"from":"fs","to":"cp","label":"latest"},{"from":"cp","to":"fs","delay":1000,"tone":"green"}]},
+    {"caption":"Merge both lists, rank, and return. Push for the many, pull for the famous few.","packets":[{"from":"fs","to":"b","label":"feed","tone":"green"}]}]}
+  ]}}
+]}
+</script></div>
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"Fan out math: why celebrities break push","hint":"Drag the sliders",
+ "inputs":[
+  {"id":"dau","label":"Daily active users","min":1000000,"max":2000000000,"log":true,"value":300000000,"format":"num"},
+  {"id":"ppd","label":"Posts per user per day","min":0.1,"max":5,"step":0.1,"value":1,"format":"fixed1"},
+  {"id":"fol","label":"Average followers","min":10,"max":2000,"value":200},
+  {"id":"cel","label":"Followers of one celebrity","min":100000,"max":300000000,"log":true,"value":100000000,"format":"num"}
+ ],
+ "outputs":[
+  {"label":"Posts per second","expr":"dau*ppd/86400","format":"num","tone":"brand"},
+  {"label":"Feed inserts per second (push)","expr":"dau*ppd/86400*fol","format":"num","tone":"amber","note":"'peak around '+round(dau*ppd/86400*fol*3/1000)+' K per second'"},
+  {"label":"One celebrity post, pushed","expr":"cel","format":"num","unit":"writes","tone":"red"},
+  {"label":"Time at 1M inserts per second","expr":"cel/1000000","format":"time","tone":"red","note":"'and that is one post; hybrid makes it a single write'"}
+ ],
+ "caption":"Average users are fine to push. The tail is the problem: a few accounts with huge follower counts would dominate all fan out work, which is why the hybrid treats them differently."}
+</script></div>
+  <div class="flow"><span class="box">Post service</span><span class="arrow">→</span><span class="box alt">Kafka</span><span class="arrow">→</span><span class="box">Fan out workers</span><span class="arrow">→</span><span class="box store">Feed cache (Redis)</span><span class="arrow">←</span><span class="box">Feed service</span><span class="arrow">←</span><span class="box b">Client</span></div>
+  <h3>Trade offs</h3>
+  <ul>
+    <li>Feed cache stores ids only; hydrate post content from a post cache to avoid duplicating data.</li>
+    <li>Ranking is a separate service that reorders candidates using an ML model.</li>
+    <li>Media is served through a CDN; the feed only holds URLs.</li>
+  </ul>
+</section>
+
+<section class="topic" id="notification-system">
+  <h2>Design a notification system</h2>
+  <p class="sub">Push, SMS and email at scale, without spamming or losing messages.</p>
+  <h3>Requirements</h3>
+  <p><strong>Functional:</strong> services trigger notifications for users across channels (iOS push, Android push, SMS, email, in app), user preferences and opt outs, templates, scheduling. <strong>Non functional:</strong> no lost notifications (at least once), no duplicates where possible, soft real time, rate limits per user.</p>
+  <h3>Estimates</h3>
+  <pre><code>10 M push + 1 M SMS + 5 M email per day ≈ 200/s average, bursts of 10K+/s for campaigns</code></pre>
+  <h3>Design</h3>
+  <div class="flow"><span class="box b">Services</span><span class="arrow">→</span><span class="box">Notification API</span><span class="arrow">→</span><span class="box">Validate, prefs, template, dedupe</span><span class="arrow">→</span><span class="box alt">Queue per channel</span><span class="arrow">→</span><span class="box">Channel workers</span><span class="arrow">→</span><span class="box store">APNs · FCM · Twilio · SES</span></div>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Notification pipeline: queues, retries and dedupe","hint":"Pick what happens","width":640,"height":350,
+ "nodes":[
+  {"id":"svc","x":70,"y":150,"label":"Services","sub":"order, chat","w":104,"tone":"blue"},
+  {"id":"api","x":215,"y":150,"label":"Notification API","sub":"prefs, template, dedupe","w":150},
+  {"id":"qp","shape":"queue","x":375,"y":60,"label":"Push queue","w":104,"tone":"muted"},
+  {"id":"qs","shape":"queue","x":375,"y":160,"label":"SMS queue","w":104,"tone":"muted"},
+  {"id":"qe","shape":"queue","x":375,"y":260,"label":"Email queue","w":104,"tone":"muted"},
+  {"id":"apns","x":550,"y":60,"label":"APNs, FCM","w":104,"tone":"green"},
+  {"id":"tw","x":550,"y":160,"label":"Twilio SMS","w":104,"tone":"green"},
+  {"id":"ses","x":550,"y":260,"label":"SES email","w":104,"tone":"green"},
+  {"id":"log","shape":"db","x":75,"y":285,"label":"Notif log","w":100,"tone":"amber"},
+  {"id":"dlq","shape":"queue","x":225,"y":305,"label":"Dead letters","w":118,"tone":"red"}
+ ],
+ "edges":[
+  {"from":"svc","to":"api"},
+  {"from":"api","to":"qp"},{"from":"api","to":"qs"},{"from":"api","to":"qe"},
+  {"from":"qp","to":"apns","label":"worker"},{"from":"qs","to":"tw","label":"worker"},{"from":"qe","to":"ses","label":"worker"},
+  {"from":"api","to":"log","dashed":true},
+  {"from":"qs","to":"dlq","dashed":true,"tone":"red"}
+ ],
+ "scenarios":[
+  {"label":"Happy path","steps":[
+   {"caption":"The order service fires an event: order shipped, with an idempotency key.","packets":[{"from":"svc","to":"api","label":"evt 42"}]},
+   {"caption":"The API checks the user's preferences (push and email on, SMS off), renders templates and logs status <b>queued</b>.","packets":[{"from":"api","to":"log","label":"queued"}],"then":{"log":{"badge":"queued"}}},
+   {"caption":"One message per channel goes onto that channel's own queue.","packets":[{"from":"api","to":"qp","label":"push"},{"from":"api","to":"qe","label":"email","delay":200}]},
+   {"caption":"Channel workers call the providers. The log flips to <b>sent</b>, later to delivered when receipts arrive.","packets":[{"from":"qp","to":"apns","tone":"green"},{"from":"qe","to":"ses","tone":"green","delay":200}],"then":{"log":{"badge":"sent","badgeTone":"green"}}}
+  ]},
+  {"label":"SMS provider down","steps":[
+   {"caption":"Twilio is having an outage. A message for a user with SMS on is waiting.","set":{"tw":{"down":true}},"packets":[{"from":"api","to":"qs","label":"sms"},{"from":"api","to":"qp","label":"push"}]},
+   {"caption":"Try 1 fails. Meanwhile push is not blocked at all, because it has its own queue and workers.","packets":[{"from":"qs","to":"tw","label":"try 1","lost":true},{"from":"qp","to":"apns","tone":"green"}],"then":{"qs":{"badge":"retry in 1 s"}}},
+   {"caption":"Retry with exponential backoff: wait 1 s, then 2 s, then 4 s, with jitter so retries do not stampede.","seq":true,"packets":[{"from":"qs","to":"tw","label":"try 2","lost":true},{"from":"qs","to":"tw","label":"try 3","lost":true}],"then":{"qs":{"badge":"3 failures","badgeTone":"red"}}},
+   {"caption":"After N failures the message moves to the <b>dead letter queue</b> for alerting and a later replay. Nothing is silently lost.","packets":[{"from":"qs","to":"dlq","label":"parked","tone":"red"}],"then":{"dlq":{"badge":"1 msg"}}}
+  ]},
+  {"label":"Duplicate event","steps":[
+   {"caption":"The order service retries after a timeout, so the same event arrives twice with the same key.","packets":[{"from":"svc","to":"api","label":"evt 42"},{"from":"svc","to":"api","label":"evt 42","delay":700,"tone":"amber"}]},
+   {"caption":"The first copy records key 42 in the log. The second sees the key already exists and is dropped.","packets":[{"from":"api","to":"log","label":"key 42"},{"from":"api","to":"qp","label":"push","delay":300},{"from":"api","to":"qp","label":"dup","delay":600,"lost":true,"tone":"red"}],"then":{"api":{"badge":"dup dropped","badgeTone":"amber"}}},
+   {"caption":"Exactly once to a phone is impossible across providers. At least once plus dedupe is the honest, senior answer.","packets":[{"from":"qp","to":"apns","tone":"green"}]}
+  ]},
+  {"label":"Quiet hours","steps":[
+   {"caption":"A marketing notification arrives at 3 am in the user's time zone.","packets":[{"from":"svc","to":"api","label":"promo"}]},
+   {"caption":"The API checks quiet hours and per user rate limits, and schedules it for 8 am instead of waking anyone.","set":{"api":{"badge":"hold until 8 am","badgeTone":"amber"}},"packets":[{"from":"api","to":"log","label":"scheduled"}]},
+   {"caption":"At 8 am it flows out like any other message. Urgent ones, like a security alert, can bypass quiet hours.","set":{"api":{"badge":""}},"packets":[{"from":"api","to":"qp","label":"8 am"},{"from":"qp","to":"apns","delay":1000,"tone":"green"}]}
+  ]}
+ ]}
+</script></div>
+  <ul>
+    <li><strong>Separate queue per channel</strong>, so a slow SMS provider does not block push.</li>
+    <li><strong>Notification log</strong> table with status (queued, sent, delivered, failed) for retries and analytics.</li>
+    <li><strong>Retries</strong> with exponential backoff; after N failures go to a dead letter queue.</li>
+    <li><strong>Deduplication</strong> using an idempotency key per event so retries do not double send.</li>
+    <li><strong>Per user rate limits and quiet hours</strong> so you do not wake people at 3 am.</li>
+  </ul>
+  <div class="callout tip"><strong>Interview tip</strong><p>Say explicitly that exactly once delivery to a phone is impossible across third party providers. You aim for at least once with deduplication, which is the honest, senior answer.</p></div>
+</section>
+
+<section class="topic" id="typeahead">
+  <h2>Design typeahead / autocomplete</h2>
+  <p class="sub">Suggestions that appear as you type, in well under 100 ms.</p>
+  <h3>Requirements</h3>
+  <p><strong>Functional:</strong> return top 5 to 10 suggestions for a prefix, ranked by popularity (and maybe personalization). <strong>Non functional:</strong> p99 under ~100 ms end to end, highly available, suggestions can be a few minutes or hours stale.</p>
+  <h3>Estimates</h3>
+  <pre><code>10 M DAU × 10 searches × ~6 keystrokes ≈ 600 M prefix requests/day ≈ 7K/s, peak ~20K/s</code></pre>
+  <h3>Key deep dive: trie with cached top k</h3>
+  <p>A <strong>trie</strong> stores prefixes as paths. The naive way finds the prefix node and then searches its whole subtree, which is slow. Instead, store the precomputed <strong>top k completions at every node</strong>. A lookup is now: walk down the prefix (length L), read the list. Memory goes up, latency goes way down.</p>
+  <div class="viz" data-viz="trie"><script type="application/json">
+{"title":"Type a prefix, walk the trie, read the cached top k","hint":"Type letters or tap a prefix","start":"car","k":3,
+ "presets":["c","ca","car","cart","co","d","da","do"],
+ "words":[["cat",950],["car",900],["cart",610],["carbon",500],["care",300],["career",290],["card",280],["cargo",260],["cash",390],["cast",240],["catalog",210],["cave",180],["code",870],["coffee",820],["cloud",700],["clock",330],["dog",800],["door",520],["dot",310],["download",760],["dollar",450],["data",880],["database",640],["date",500]]}
+</script></div>
+  <pre class="diagram">          (root)
+           │
+           c ── top: [cat, car, cart]
+           │
+           a ── top: [cat, car, cart]
+          ╱ ╲
+         t   r ── top: [car, cart, carbon]
+              │
+              t ── top: [cart]</pre>
+  <h3>Pipeline</h3>
+  <ol>
+    <li>Search logs stream into Kafka.</li>
+    <li>A batch job (hourly or daily) aggregates query frequencies, with recent queries weighted higher.</li>
+    <li>Build a new trie, serialize it, and ship it to serving nodes, which swap it in atomically.</li>
+    <li>Serving nodes are sharded by prefix range (a to f, g to m, ...) and replicated; the hottest prefixes are also cached in Redis and even at the CDN.</li>
+  </ol>
+  <h3>Trade offs</h3>
+  <ul>
+    <li>Client side debouncing (wait ~100 ms after a keystroke) and browser caching cut traffic dramatically.</li>
+    <li>Sharding by first letter creates imbalance ("s" is huge); shard by hash of prefix or by measured load instead.</li>
+    <li>Trending queries need a faster path: a small real time layer merged on top of the batch trie.</li>
+  </ul>
+</section>
+
+<section class="topic" id="video-streaming">
+  <h2>Design video streaming (YouTube / Netflix)</h2>
+  <p class="sub">Upload once, watch everywhere, on any network.</p>
+  <h3>Requirements</h3>
+  <p><strong>Functional:</strong> upload videos, watch them smoothly on any device and bandwidth, search and view metadata. <strong>Non functional:</strong> low startup time, minimal buffering, highly available, uploads can take minutes to process.</p>
+  <h3>Estimates</h3>
+  <pre><code>500 hours uploaded per minute ≈ 720K hours/day
+raw 1 hour HD ≈ 3 GB, after transcoding into ~5 renditions ≈ 5 GB total
+→ ~3.6 PB of new storage per day
+views 1 B per day × 5 min avg × 5 Mbps → egress in the tens of Tbps → CDN is mandatory</code></pre>
+  <h3>Upload pipeline</h3>
+  <div class="flow"><span class="box b">Client</span><span class="arrow">→</span><span class="box">Presigned upload</span><span class="arrow">→</span><span class="box store">Raw blob (S3)</span><span class="arrow">→</span><span class="box alt">Queue</span><span class="arrow">→</span><span class="box">Transcoding DAG</span><span class="arrow">→</span><span class="box store">Encoded segments</span><span class="arrow">→</span><span class="box">CDN</span></div>
+  <ul>
+    <li>Clients upload directly to object storage with <strong>resumable, chunked uploads</strong>; the API server never touches the bytes.</li>
+    <li>The <strong>transcoding</strong> job splits the video into chunks of a few seconds and encodes them in parallel into multiple resolutions and bitrates (240p to 4K) and codecs (H.264, VP9, AV1). It also extracts thumbnails and runs content checks.</li>
+    <li>Metadata (title, owner, status, renditions) lives in a SQL or NoSQL DB; view counts go through Kafka into a counter store.</li>
+  </ul>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"From upload to a viewer's screen","hint":"Pick a path","width":640,"height":310,
+ "nodes":[
+  {"id":"cr","shape":"user","x":55,"y":75,"label":"Creator"},
+  {"id":"api","x":195,"y":75,"label":"Upload API","sub":"presigned URL","w":120,"tone":"blue"},
+  {"id":"raw","shape":"db","x":350,"y":80,"label":"Raw blob S3","w":116,"tone":"amber"},
+  {"id":"q","shape":"queue","x":510,"y":80,"label":"Transcode queue","w":130,"tone":"muted"},
+  {"id":"tw","x":510,"y":225,"label":"Transcode workers","sub":"chunks in parallel","w":140,"tone":"brand"},
+  {"id":"seg","shape":"db","x":350,"y":230,"label":"Encoded segments","w":130,"tone":"amber"},
+  {"id":"cdn","shape":"cloud","x":195,"y":230,"label":"CDN edge","w":116,"h":58,"tone":"green"},
+  {"id":"v","shape":"user","x":55,"y":220,"label":"Viewer"}
+ ],
+ "edges":[
+  {"from":"cr","to":"api"},
+  {"from":"cr","to":"raw","curve":-85,"label":"chunked upload"},
+  {"from":"raw","to":"q"},
+  {"from":"q","to":"tw"},
+  {"from":"tw","to":"seg"},
+  {"from":"seg","to":"cdn"},
+  {"from":"cdn","to":"v"}
+ ],
+ "scenarios":[
+  {"label":"Upload and transcode","steps":[
+   {"caption":"The creator asks the API for a presigned upload URL. The API server never touches the video bytes.","packets":[{"from":"cr","to":"api","label":"start"},{"from":"api","to":"cr","label":"URL","delay":1000,"tone":"green"}]},
+   {"caption":"The client uploads directly to object storage in resumable chunks. A dropped connection only repeats one chunk.","packets":[{"from":"cr","to":"raw","count":4,"gap":300,"shape":"square","tone":"amber"}]},
+   {"caption":"Upload complete, so an event lands on the transcode queue.","packets":[{"from":"raw","to":"q","label":"job"},{"from":"q","to":"tw","label":"job","delay":1000}]},
+   {"caption":"Workers split the video into short chunks and encode them in parallel into several renditions, from 240p up to 4K.","set":{"tw":{"badge":"240p to 4K","hl":true}},"packets":[{"from":"tw","to":"seg","label":"240p","tone":"blue"},{"from":"tw","to":"seg","label":"720p","delay":300,"tone":"brand"},{"from":"tw","to":"seg","label":"1080p","delay":600,"tone":"green"}],"then":{"seg":{"badge":"HLS manifest"}}}
+  ]},
+  {"label":"Watch: CDN hit","steps":[
+   {"caption":"A popular video was pushed to the edge ahead of time. The viewer's player fetches the manifest, then segments.","packets":[{"from":"v","to":"cdn","label":"seg 1"}]},
+   {"caption":"Served straight from the edge, a few milliseconds away. Origin storage is not touched at all.","packets":[{"from":"cdn","to":"v","label":"seg 1","tone":"green"},{"from":"cdn","to":"v","label":"seg 2","delay":500,"tone":"green"}],"then":{"cdn":{"badge":"hit","badgeTone":"green"}}}
+  ]},
+  {"label":"Watch: long tail miss","steps":[
+   {"caption":"A rarely watched video is not on this edge.","packets":[{"from":"v","to":"cdn","label":"seg 1"}],"then":{"cdn":{"badge":"miss","badgeTone":"red"}}},
+   {"caption":"The edge pulls the segment from origin once, caches it, and serves it. Startup is slower only for the first viewer nearby.","packets":[{"from":"cdn","to":"seg","label":"fetch"},{"from":"seg","to":"cdn","delay":1000,"tone":"amber"},{"from":"cdn","to":"v","delay":2000,"tone":"green","label":"seg 1"}],"then":{"cdn":{"badge":"cached","badgeTone":"green"}}}
+  ]}
+ ]}
+</script></div>
+  <h3>Key deep dive: adaptive bitrate streaming</h3>
+  <p>Videos are cut into 2 to 10 second segments, each available at several bitrates, described by a manifest (<strong>HLS</strong> .m3u8 or <strong>MPEG DASH</strong> .mpd). The player measures its download speed and buffer level, and picks the bitrate of the next segment accordingly. That is why quality drops on a train instead of the video freezing.</p>
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"Be the video player: pick the next segment's bitrate","hint":"Change the network",
+ "inputs":[
+  {"id":"bw","label":"Measured bandwidth","min":0.2,"max":50,"log":true,"value":8,"format":"fixed1","unit":"Mbps"},
+  {"id":"buf","label":"Seconds of video already buffered","min":0,"max":30,"value":12,"unit":"s"}
+ ],
+ "outputs":[
+  {"label":"Next segment quality","expr":"(function(){var r=[['240p',0.4],['360p',0.75],['480p',1.5],['720p',3],['1080p',6],['4K',16]],t=bw*(buf<5?0.5:0.8),p=r[0];for(var i=0;i<r.length;i++)if(r[i][1]<=t)p=r[i];return p[0]})()","tone":"brand","note":"buf<5?'Buffer is low, so the player plays it safe and uses only half the bandwidth.':'Uses about 80% of measured bandwidth, leaving headroom for dips.'"},
+  {"label":"Bitrate","expr":"(function(){var r=[['240p',0.4],['360p',0.75],['480p',1.5],['720p',3],['1080p',6],['4K',16]],t=bw*(buf<5?0.5:0.8),p=r[0];for(var i=0;i<r.length;i++)if(r[i][1]<=t)p=r[i];return p[1]})()","format":"fixed2","unit":"Mbps","tone":"blue"},
+  {"label":"Download time, 4 s segment","expr":"(function(){var r=[['240p',0.4],['360p',0.75],['480p',1.5],['720p',3],['1080p',6],['4K',16]],t=bw*(buf<5?0.5:0.8),p=r[0];for(var i=0;i<r.length;i++)if(r[i][1]<=t)p=r[i];return 4*p[1]/bw})()","format":"time","tone":"amber","bar":"(function(){var r=[['240p',0.4],['360p',0.75],['480p',1.5],['720p',3],['1080p',6],['4K',16]],t=bw*(buf<5?0.5:0.8),p=r[0];for(var i=0;i<r.length;i++)if(r[i][1]<=t)p=r[i];return p[1]/bw})()"},
+  {"label":"Buffer trend","expr":"(function(){var r=[['240p',0.4],['360p',0.75],['480p',1.5],['720p',3],['1080p',6],['4K',16]],t=bw*(buf<5?0.5:0.8),p=r[0];for(var i=0;i<r.length;i++)if(r[i][1]<=t)p=r[i];return 4*p[1]/bw<4?'Growing, smooth playback':(buf>0?'Draining, may stall soon':'Stalled, spinner shows')})()","tone":"green"}
+ ],
+ "presets":[
+  {"label":"Home fibre","values":{"bw":40,"buf":25}},
+  {"label":"Good 4G","values":{"bw":8,"buf":12}},
+  {"label":"Train enters a tunnel","values":{"bw":0.6,"buf":3}},
+  {"label":"Weak signal, empty buffer","values":{"bw":0.3,"buf":0}}
+ ],
+ "caption":"Renditions here are 240p at 0.4, 360p at 0.75, 480p at 1.5, 720p at 3, 1080p at 6 and 4K at 16 Mbps. Real players such as those using HLS or DASH blend bandwidth and buffer level in similar ways, segment by segment."}
+</script></div>
+  <h3>Trade offs</h3>
+  <ul>
+    <li>Popular videos are pushed to CDN edges proactively; the long tail is pulled on demand. Netflix even places its own caches inside ISPs (Open Connect).</li>
+    <li>Encoding every video in every format is expensive; encode rarely watched videos in fewer formats and add more if they become popular.</li>
+  </ul>
+</section>
+
+<section class="topic" id="kv-store">
+  <h2>Design a distributed key value store</h2>
+  <p class="sub">Build your own Dynamo or Cassandra. A pure distributed systems question.</p>
+  <h3>Requirements</h3>
+  <p><strong>Functional:</strong> <code>put(key, value)</code>, <code>get(key)</code>. <strong>Non functional:</strong> horizontally scalable, highly available (always writable), tunable consistency, survives node failures.</p>
+  <h3>Key ideas, in the order you would present them</h3>
+  <ol>
+    <li><strong>Partitioning with consistent hashing.</strong> Nodes and keys are hashed onto a ring; a key belongs to the next node clockwise. Adding or removing a node only moves a small slice of keys. <strong>Virtual nodes</strong> (each server owns many points) smooth out load.</li>
+    <li><strong>Replication.</strong> Each key is stored on the next N nodes clockwise (N = 3 typically), ideally across different racks or zones.</li>
+    <li><strong>Quorum.</strong> A write succeeds when W replicas ack, a read queries R replicas. If <strong>W + R &gt; N</strong>, every read overlaps the latest write. N=3, W=2, R=2 is the balanced default; W=1, R=1 favours speed and availability.</li>
+    <li><strong>Conflict detection with vector clocks.</strong> Concurrent writes on different replicas produce versions that cannot be ordered; vector clocks detect this and the client (or last write wins with timestamps) resolves it.</li>
+    <li><strong>Failure detection with gossip.</strong> Nodes periodically exchange heartbeat tables with random peers, so failures spread through the cluster without a central monitor.</li>
+    <li><strong>Temporary failures: sloppy quorum and hinted handoff.</strong> If a replica is down, another node accepts the write with a hint and hands it back when the replica returns.</li>
+    <li><strong>Permanent failures: anti entropy with Merkle trees.</strong> Replicas compare hash trees of their key ranges and only sync the branches that differ, instead of comparing every key.</li>
+    <li><strong>Storage engine.</strong> Commit log for durability, memtable in memory, flushed to immutable SSTables on disk (an LSM tree), with Bloom filters to skip SSTables that cannot contain a key.</li>
+  </ol>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Quorum reads and writes with N = 3","hint":"Pick a scenario","width":640,"height":320,
+ "nodes":[
+  {"id":"c","shape":"user","x":55,"y":160,"label":"Client"},
+  {"id":"co","x":190,"y":160,"label":"Coordinator","w":112,"tone":"blue"},
+  {"id":"a","x":390,"y":55,"label":"Node A","sub":"replica 1","w":112,"badge":"v1","badgeTone":"muted"},
+  {"id":"b","x":390,"y":160,"label":"Node B","sub":"replica 2","w":112,"badge":"v1","badgeTone":"muted"},
+  {"id":"cc","x":390,"y":265,"label":"Node C","sub":"replica 3","w":112,"badge":"v1","badgeTone":"muted"},
+  {"id":"d","x":570,"y":160,"label":"Node D","sub":"next on ring","w":110,"tone":"muted","dim":true}
+ ],
+ "edges":[
+  {"from":"c","to":"co"},
+  {"from":"co","to":"a"},
+  {"from":"co","to":"b"},
+  {"from":"co","to":"cc"},
+  {"from":"co","to":"d","via":[{"x":480,"y":212}],"dashed":true,"hidden":true},
+  {"from":"d","to":"cc","dashed":true,"hidden":true,"label":"handoff"}
+ ],
+ "scenarios":[
+  {"label":"Write with W = 2","steps":[
+   {"caption":"The client writes <code>put(k, v2)</code>. The coordinator owns sending it to the three replicas for this key.","packets":[{"from":"c","to":"co","label":"put v2"}]},
+   {"caption":"It sends v2 to all three. A and B store it quickly, C is slow today.","packets":[{"from":"co","to":"a","label":"v2"},{"from":"co","to":"b","label":"v2","delay":150}],"then":{"a":{"badge":"v2","badgeTone":"green"},"b":{"badge":"v2","badgeTone":"green"}}},
+   {"caption":"Two acks arrive. With <b>W = 2</b> that is enough, so the client hears OK without waiting for C.","packets":[{"from":"a","to":"co","label":"ack","tone":"green"},{"from":"b","to":"co","label":"ack","tone":"green","delay":150},{"from":"co","to":"c","label":"OK","delay":1200,"tone":"green"}]},
+   {"caption":"C catches up a moment later. For a short window one replica was behind, which is why reads also use a quorum.","packets":[{"from":"co","to":"cc","label":"v2","dur":1800}],"then":{"cc":{"badge":"v2","badgeTone":"green"}}}
+  ]},
+  {"label":"Read with R = 2","steps":[
+   {"caption":"A and B have v2, C still holds the old v1. The client asks for the key.","set":{"a":{"badge":"v2","badgeTone":"green"},"b":{"badge":"v2","badgeTone":"green"},"cc":{"badge":"v1 stale","badgeTone":"red"}},"packets":[{"from":"c","to":"co","label":"get"}]},
+   {"caption":"With <b>R = 2</b> the coordinator reads from two replicas. Worst case it picks B and the stale C.","packets":[{"from":"co","to":"b","label":"read"},{"from":"co","to":"cc","label":"read"}]},
+   {"caption":"Answers disagree: v2 and v1. Because W + R = 4 &gt; N = 3, at least one of them must have the latest write.","packets":[{"from":"b","to":"co","label":"v2","tone":"green"},{"from":"cc","to":"co","label":"v1","tone":"red"}]},
+   {"caption":"The newest version wins and goes to the client. The coordinator also sends v2 to C: that is <b>read repair</b>.","packets":[{"from":"co","to":"c","label":"v2","tone":"green"},{"from":"co","to":"cc","label":"repair","tone":"amber"}],"then":{"cc":{"badge":"v2","badgeTone":"green"}}}
+  ]},
+  {"label":"Node down: hinted handoff","steps":[
+   {"caption":"Node C crashes. Gossip spreads the news through the cluster within seconds.","set":{"cc":{"down":true}}},
+   {"caption":"A write comes in. A and B take it, and instead of failing, the next healthy node on the ring, D, stores it with a hint saying it belongs to C. That is a <b>sloppy quorum</b>.","set":{"d":{"dim":false}},"edgeSet":{"co>d":{"hidden":false}},"packets":[{"from":"c","to":"co","label":"put v2"},{"from":"co","to":"a","label":"v2","delay":900},{"from":"co","to":"b","label":"v2","delay":900},{"from":"co","to":"d","label":"v2 + hint","delay":900}],"then":{"a":{"badge":"v2","badgeTone":"green"},"b":{"badge":"v2","badgeTone":"green"},"d":{"badge":"hint for C","badgeTone":"amber"}}},
+   {"caption":"The write succeeded, and the store stayed writable even with a node down.","packets":[{"from":"co","to":"c","label":"OK","tone":"green"}]},
+   {"caption":"C comes back. D hands the hinted write over and deletes its copy. Longer outages are fixed by Merkle tree anti entropy.","set":{"cc":{"down":false,"badge":"v1","badgeTone":"muted"}},"edgeSet":{"d>cc":{"hidden":false}},"packets":[{"from":"d","to":"cc","label":"v2","tone":"amber"}],"then":{"cc":{"badge":"v2","badgeTone":"green"},"d":{"badge":"","dim":true}}}
+  ]},
+  {"label":"W = 1, R = 1 (fast, risky)","steps":[
+   {"caption":"With W = 1 the write is acknowledged as soon as A stores it. Very fast, very available.","packets":[{"from":"c","to":"co","label":"put v2"},{"from":"co","to":"a","label":"v2","delay":900},{"from":"a","to":"co","label":"ack","delay":1900,"tone":"green"},{"from":"co","to":"c","label":"OK","delay":2800,"tone":"green"}],"then":{"a":{"badge":"v2","badgeTone":"green"}}},
+   {"caption":"A read with R = 1 happens to hit C, which has not received v2 yet.","packets":[{"from":"c","to":"co","label":"get"},{"from":"co","to":"cc","label":"read","delay":900},{"from":"cc","to":"co","label":"v1","delay":1900,"tone":"red"},{"from":"co","to":"c","label":"v1 stale","delay":2800,"tone":"red"}]},
+   {"caption":"W + R = 2, which is not greater than N = 3, so read and write sets can miss each other. Fine for likes, wrong for balances."}
+  ]}
+ ]}
+</script></div>
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"Quorum calculator","hint":"Drag N, W and R",
+ "inputs":[
+  {"id":"n","label":"Replicas N","min":1,"max":7,"value":3},
+  {"id":"w","label":"Write quorum W","min":1,"max":7,"value":2},
+  {"id":"r","label":"Read quorum R","min":1,"max":7,"value":2}
+ ],
+ "outputs":[
+  {"label":"Reads see latest write?","expr":"(w>n||r>n)?'Invalid: W and R cannot exceed N':(w+r>n?'Yes, guaranteed overlap':'No, a read can miss it')","tone":"brand","note":"'W + R = '+(w+r)+(w+r>n?' &gt; ':' &le; ')+'N = '+n"},
+  {"label":"Writes survive down nodes","expr":"max(0,n-w)","format":"int","tone":"green","note":"'writes still succeed with this many replicas down'"},
+  {"label":"Reads survive down nodes","expr":"max(0,n-r)","format":"int","tone":"blue","note":"'reads still succeed with this many replicas down'"},
+  {"label":"Profile","expr":"(w>n||r>n)?'Fix the settings':(w+r<=n?'Fast and available, eventually consistent':(w==n?'Write all: slow writes, fast reads':(r==n?'Read all: fast writes, slow reads':'Balanced')))","tone":"amber"}
+ ],
+ "presets":[
+  {"label":"Balanced 3, 2, 2","values":{"n":3,"w":2,"r":2}},
+  {"label":"Fast 3, 1, 1","values":{"n":3,"w":1,"r":1}},
+  {"label":"Write all 3, 3, 1","values":{"n":3,"w":3,"r":1}},
+  {"label":"Big cluster 5, 3, 3","values":{"n":5,"w":3,"r":3}}
+ ],
+ "caption":"The overlap rule is pure counting: if W + R is more than N, any W replicas and any R replicas must share at least one node."}
+</script></div>
+  <figure class="svg">
+    <svg class="d" viewBox="0 0 420 260" width="420" role="img" aria-label="Consistent hashing ring">
+      <circle class="v" cx="210" cy="130" r="95"/>
+      <circle cx="210" cy="35" r="11" style="fill:var(--brand)"/><text x="210" y="22" text-anchor="middle" class="t">A</text>
+      <circle cx="300" cy="160" r="11" style="fill:var(--brand)"/><text x="322" y="165" class="t">B</text>
+      <circle cx="140" cy="195" r="11" style="fill:var(--brand)"/><text x="112" y="212" class="t">C</text>
+      <circle cx="283" cy="72" r="7" style="fill:var(--amber)"/><text x="295" y="66" class="m">key k1 → B</text>
+      <circle cx="230" cy="223" r="7" style="fill:var(--amber)"/><text x="240" y="245" class="m">key k2 → C</text>
+      <text x="210" y="135" text-anchor="middle" class="m">hash ring</text>
+    </svg>
+    <figcaption>Each key belongs to the next node clockwise. Replicas go to the following nodes.</figcaption>
+  </figure>
+  <div class="callout tip"><strong>Interview tip</strong><p>Tie it back to CAP: this design chooses AP with eventual consistency by default, and quorum settings let each operation slide toward stronger consistency when needed. That sentence shows you understand why all the pieces exist.</p></div>
+</section>
+
+<section class="topic" id="ticket-booking">
+  <h2>Design ticket booking (BookMyShow)</h2>
+  <p class="sub">The canonical "consistency over availability" problem, as your notes said.</p>
+  <h3>Requirements</h3>
+  <p><strong>Functional:</strong> browse movies and shows by city, see seat map, select seats, hold them while paying, confirm booking. <strong>Non functional:</strong> no double booking ever, handle flash crowds for big releases, browsing can be eventually consistent.</p>
+  <h3>Estimates</h3>
+  <pre><code>browsing: millions of reads/day, cacheable
+bookings: ~1M tickets/day ≈ 12/s, but a blockbuster opening can spike to thousands/s on one show</code></pre>
+  <h3>Data model</h3>
+  <pre><code>shows(show_id, movie_id, screen_id, start_time)
+show_seats(show_id, seat_id, status AVAILABLE|HELD|BOOKED, hold_expires_at, booking_id, version)
+bookings(booking_id, user_id, show_id, seats[], status, payment_id, idempotency_key)</code></pre>
+  <h3>Key deep dive: seat locking</h3>
+  <p>When a user picks seats, atomically move them to HELD with a short expiry (say 10 minutes):</p>
+  <pre><code>UPDATE show_seats
+   SET status = 'HELD', hold_expires_at = now() + interval '10 min', booking_id = :b
+ WHERE show_id = :s AND seat_id IN (:seats)
+   AND (status = 'AVAILABLE' OR (status = 'HELD' AND hold_expires_at &lt; now()));
+-- if rows updated != number of seats requested → rollback, tell user seats are taken</code></pre>
+  <p>Because this is one conditional statement in a transaction on a relational DB, two users can never both win. Alternatively, Redis <code>SET seat_key user NX EX 600</code> gives a distributed lock with automatic expiry, with the DB as the final source of truth at confirmation.</p>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Two users, one seat: who wins?","hint":"Pick a scenario","width":640,"height":330,
+ "nodes":[
+  {"id":"al","shape":"user","x":55,"y":90,"label":"Alice"},
+  {"id":"bo","shape":"user","x":55,"y":240,"label":"Bob"},
+  {"id":"wr","shape":"queue","x":195,"y":50,"label":"Waiting room","w":124,"tone":"muted","hidden":true},
+  {"id":"svc","x":220,"y":165,"label":"Booking service","w":130,"tone":"blue"},
+  {"id":"db","shape":"db","x":410,"y":165,"label":"Seats DB","sub":"one transaction","w":124,"tone":"amber"},
+  {"id":"seat","x":575,"y":165,"label":"Seat A7","sub":"AVAILABLE","w":104,"tone":"green"},
+  {"id":"psp","x":410,"y":285,"label":"Payment PSP","w":118,"tone":"brand"}
+ ],
+ "edges":[
+  {"from":"al","to":"svc"},
+  {"from":"bo","to":"svc"},
+  {"from":"svc","to":"db"},
+  {"from":"db","to":"seat","arrow":false,"dashed":true},
+  {"from":"svc","to":"psp"},
+  {"from":"wr","to":"svc","hidden":true}
+ ],
+ "scenarios":[
+  {"label":"Both click A7 at once","steps":[
+   {"caption":"Alice and Bob tap seat A7 within the same millisecond.","packets":[{"from":"al","to":"svc","label":"hold A7"},{"from":"bo","to":"svc","label":"hold A7"}]},
+   {"caption":"Both run the same conditional UPDATE. The database serializes them on the row lock, so they apply one after the other.","seq":true,"packets":[{"from":"svc","to":"db","label":"UPDATE (Alice)","tone":"green"},{"from":"svc","to":"db","label":"UPDATE (Bob)","tone":"red"}],"then":{"seat":{"sub":"HELD by Alice","tone":"amber","badge":"10 min"}}},
+   {"caption":"Alice's update matched <code>status = AVAILABLE</code>: 1 row. Bob's found the seat already HELD: 0 rows, so his transaction rolls back.","packets":[{"from":"svc","to":"al","label":"held","tone":"green"},{"from":"svc","to":"bo","label":"seat taken","tone":"red"}]},
+   {"caption":"Alice pays with an idempotency key. On success the seat flips to BOOKED. No double booking was ever possible.","packets":[{"from":"svc","to":"psp","label":"charge"},{"from":"psp","to":"svc","label":"paid","delay":1000,"tone":"green"},{"from":"svc","to":"db","label":"BOOKED","delay":2000}],"then":{"seat":{"sub":"BOOKED","tone":"brand","badge":"Alice"}}}
+  ]},
+  {"label":"Hold expires","steps":[
+   {"caption":"Alice holds A7, then gets distracted and closes the tab.","set":{"seat":{"sub":"HELD by Alice","tone":"amber","badge":"10 min"}},"packets":[{"from":"al","to":"svc","label":"hold A7"},{"from":"svc","to":"db","delay":900}],"then":{"al":{"dim":true,"badge":"left"}}},
+   {"caption":"Ten minutes pass. No background job is required: the hold simply carries <code>hold_expires_at</code> in the past.","set":{"seat":{"badge":"expired","badgeTone":"red"}}},
+   {"caption":"Bob tries A7. The second half of the WHERE clause, <code>HELD AND hold_expires_at &lt; now()</code>, matches, so Bob gets the seat.","packets":[{"from":"bo","to":"svc","label":"hold A7"},{"from":"svc","to":"db","label":"UPDATE","delay":900,"tone":"green"},{"from":"svc","to":"bo","label":"held","delay":1900,"tone":"green"}],"then":{"seat":{"sub":"HELD by Bob","badge":"10 min","badgeTone":""}}}
+  ]},
+  {"label":"Blockbuster flash crowd","steps":[
+   {"caption":"Ticket sales open for a huge release and a crowd arrives at once. Sending everyone straight to the DB would melt it.","set":{"wr":{"hidden":false}},"edgeSet":{"wr>svc":{"hidden":false},"al>svc":{"hidden":true},"bo>svc":{"hidden":true}},"packets":[{"from":"al","to":"wr","count":4,"gap":150,"tone":"amber"},{"from":"bo","to":"wr","count":4,"gap":150,"tone":"amber","delay":80}],"then":{"wr":{"badge":"50K waiting","badgeTone":"amber"}}},
+   {"caption":"The <b>virtual waiting room</b> admits users at a steady rate the booking DB can handle, and shows everyone else their place in line.","packets":[{"from":"wr","to":"svc","count":4,"gap":700,"tone":"green"},{"from":"svc","to":"db","count":4,"gap":700,"delay":1000}]},
+   {"caption":"The seat map shown while waiting comes from a cache with a very short TTL, but every hold is still checked against the database."}
+  ]}
+ ]}
+</script></div>
+  <h3>Payments and flash crowds</h3>
+  <ul>
+    <li>Payment uses an <strong>idempotency key</strong> per booking so retries never double charge. On success, flip seats to BOOKED; on failure or expiry, release them.</li>
+    <li>For blockbuster launches, put users in a <strong>virtual waiting room</strong> queue and admit them at a rate the booking DB can handle.</li>
+    <li>Cache the seat map with a very short TTL for display, but always check the DB on hold.</li>
+  </ul>
+  <div class="callout note"><strong>From your notes</strong><p>Your CAP page listed IRCTC, banking and BookMyShow as systems that are more consistent than available, meaning they will sometimes refuse or delay you rather than give a wrong answer. This is exactly that.</p></div>
+</section>
+
+<section class="topic" id="payment-system">
+  <h2>Design a payment system</h2>
+  <p class="sub">Money must never be created, lost or moved twice.</p>
+  <h3>Requirements</h3>
+  <p><strong>Functional:</strong> accept payments from buyers, pay out sellers, refunds, transaction history. <strong>Non functional:</strong> correctness above all, exactly once effect, auditability, strong consistency, security (PCI compliance).</p>
+  <h3>Design</h3>
+  <div class="flow"><span class="box b">Checkout</span><span class="arrow">→</span><span class="box">Payment service</span><span class="arrow">→</span><span class="box">Payment executor</span><span class="arrow">→</span><span class="box alt">PSP (Stripe, Razorpay)</span></div>
+  <div class="flow"><span class="box">Payment service</span><span class="arrow">→</span><span class="box store">Ledger (double entry)</span><span class="arrow">→</span><span class="box">Wallet / balances</span><span class="arrow">→</span><span class="box">Reconciliation job</span></div>
+  <h3>Key deep dives</h3>
+  <h4>Idempotency keys</h4>
+  <p>The client generates a unique key per payment attempt and sends it with every retry. The server stores <code>(idempotency_key → result)</code> with a unique constraint. A retry with the same key returns the stored result instead of charging again. This is how you survive the scariest case: the PSP charged the card but the response timed out.</p>
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Without an idempotency key","text":"The scariest case: the charge worked, but the response got lost.","viz":"sequence","opts":{"title":"Retry without a key: charged twice","actors":[{"id":"c","label":"Checkout"},{"id":"p","label":"Payment service","tone":"blue"},{"id":"s","label":"PSP (Stripe)","tone":"green"}],
+  "messages":[
+   {"from":"c","to":"p","label":"POST /pay  500","note":"The buyer clicks Pay. Checkout asks the payment service to charge 500."},
+   {"from":"p","to":"s","label":"charge card 500","note":"The payment service forwards the charge to the payment provider."},
+   {"from":"s","to":"s","label":"card charged","tone":"green","note":"The provider charges the card successfully. Money has moved."},
+   {"from":"s","to":"p","label":"200 OK  ch_1","dashed":true,"lost":true,"note":"The response is lost to a network timeout. The payment service has no idea the charge worked."},
+   {"from":"p","to":"c","label":"timeout","dashed":true,"tone":"red","note":"Checkout sees an error, and the buyer (or an automatic retry) tries again."},
+   {"from":"c","to":"p","label":"POST /pay  500  (retry)","tone":"amber","note":"Nothing links this request to the first one, so it looks like a brand new payment."},
+   {"from":"p","to":"s","label":"charge card 500","tone":"amber","note":"A second charge goes out."},
+   {"from":"s","to":"s","label":"charged AGAIN","tone":"red","note":"The buyer paid 1,000 for a 500 order. This is the bug every payment design must prevent."}]}},
+ {"label":"With an idempotency key","text":"Same failure, but every attempt carries the same key, so the retry is recognized.","viz":"sequence","opts":{"title":"Retry with a key: charged exactly once","pad":60,"actors":[{"id":"c","label":"Checkout"},{"id":"p","label":"Payment service","tone":"blue"},{"id":"d","label":"Idempotency DB","tone":"amber"},{"id":"s","label":"PSP (Stripe)","tone":"green"}],
+  "messages":[
+   {"from":"c","to":"p","label":"POST /pay  key=k42","note":"Checkout generates key k42 for this payment attempt and sends it with every retry."},
+   {"from":"p","to":"d","label":"INSERT k42 started","note":"A unique constraint on the key means only one request can claim k42."},
+   {"from":"p","to":"s","label":"charge, key k42","note":"The key is passed to the provider too. Stripe and others dedupe on it."},
+   {"from":"s","to":"p","label":"200 OK  ch_9","dashed":true,"lost":true,"note":"The card is charged but the response is lost, exactly like before."},
+   {"from":"c","to":"p","label":"retry, key=k42","tone":"amber","note":"Checkout retries with the <b>same</b> key."},
+   {"from":"p","to":"d","label":"lookup k42","note":"The key exists and is still marked started, so this is a retry, not a new payment."},
+   {"from":"p","to":"s","label":"charge, key k42","tone":"amber","note":"Retrying with the same key is safe: the provider recognizes k42."},
+   {"from":"s","to":"p","label":"already done  ch_9","dashed":true,"tone":"green","note":"The provider returns the original result instead of charging again."},
+   {"from":"p","to":"d","label":"k42 = succeeded, ch_9","note":"The result is stored under the key, so any further retries are answered from the table."},
+   {"from":"p","to":"c","label":"200 paid once","dashed":true,"tone":"green","note":"One charge, one ledger entry pair, one happy buyer."}]}}
+]}
+</script></div>
+  <h4>Double entry ledger</h4>
+  <p>Every movement is recorded as two entries that sum to zero: debit buyer 500, credit merchant 500. The ledger is append only, never updated in place. Balances are derived from it. Any bug that creates or destroys money shows up as a ledger that does not sum to zero.</p>
+  <h4>Reconciliation</h4>
+  <p>Every night, compare your ledger against the PSP's and bank's settlement files. Mismatches go to an exception queue for automatic fixing or human review. Distributed systems will disagree sometimes; reconciliation is how you catch it.</p>
+  <h4>Reliability patterns</h4>
+  <ul>
+    <li><strong>Transactional outbox:</strong> write the payment row and the "payment succeeded" event in the same DB transaction, then a relay publishes the event to Kafka. No lost or phantom events.</li>
+    <li><strong>Saga</strong> for multi step flows (charge, then reserve inventory, then ship), with compensating actions like refunds.</li>
+    <li>Retries with backoff only on retryable errors, and always with the same idempotency key.</li>
+  </ul>
+</section>
+
+<section class="topic" id="file-sync">
+  <h2>Design file storage and sync (Dropbox / Google Drive)</h2>
+  <p class="sub">Your files, on every device, uploading only what changed.</p>
+  <h3>Requirements</h3>
+  <p><strong>Functional:</strong> upload, download, sync across devices, share, version history. <strong>Non functional:</strong> durability (never lose a file), efficient bandwidth, sync within seconds, works offline and reconciles later.</p>
+  <h3>Estimates</h3>
+  <pre><code>500 M users, 100 M DAU, average 10 GB each → 5 EB total logical storage
+dedup and compression often save 30 to 50%</code></pre>
+  <h3>Design</h3>
+  <div class="flow"><span class="box b">Desktop client (watcher, chunker)</span><span class="arrow">→</span><span class="box">Metadata service</span><span class="arrow">→</span><span class="box store">Metadata DB (SQL)</span></div>
+  <div class="flow"><span class="box b">Desktop client</span><span class="arrow">→</span><span class="box">Block service</span><span class="arrow">→</span><span class="box store">Block store (S3)</span></div>
+  <div class="flow"><span class="box">Metadata service</span><span class="arrow">→</span><span class="box alt">Notification service (long polling / WebSocket)</span><span class="arrow">→</span><span class="box b">Other devices</span></div>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Chunked sync with dedup","hint":"Pick a scenario","width":640,"height":340,
+ "nodes":[
+  {"id":"lap","x":80,"y":70,"label":"Laptop","sub":"watcher, chunker","w":124,"tone":"blue"},
+  {"id":"ph","x":80,"y":290,"label":"Phone","w":110,"tone":"blue"},
+  {"id":"bs","x":285,"y":70,"label":"Block service","w":124},
+  {"id":"s3","shape":"db","x":480,"y":70,"label":"Block store S3","w":130,"tone":"amber"},
+  {"id":"ms","x":285,"y":180,"label":"Metadata service","w":136},
+  {"id":"mdb","shape":"db","x":480,"y":180,"label":"Metadata DB","sub":"SQL","w":130,"tone":"amber"},
+  {"id":"ns","x":285,"y":290,"label":"Notification","sub":"WebSocket","w":124,"tone":"green"}
+ ],
+ "edges":[
+  {"from":"lap","to":"bs"},
+  {"from":"bs","to":"s3"},
+  {"from":"lap","to":"ms"},
+  {"from":"ms","to":"mdb"},
+  {"from":"ms","to":"ns"},
+  {"from":"ns","to":"ph"},
+  {"from":"ph","to":"bs","via":[{"x":160,"y":150}],"dashed":true}
+ ],
+ "scenarios":[
+  {"label":"First upload","steps":[
+   {"caption":"A new 12 MB file is split into three 4 MB blocks, each named by its SHA 256 hash.","set":{"lap":{"badge":"h1 h2 h3"}}},
+   {"caption":"Each block is uploaded independently. An interrupted upload resumes at the block where it stopped.","packets":[{"from":"lap","to":"bs","label":"h1","shape":"square","tone":"amber"},{"from":"lap","to":"bs","label":"h2","shape":"square","tone":"amber","delay":350},{"from":"lap","to":"bs","label":"h3","shape":"square","tone":"amber","delay":700},{"from":"bs","to":"s3","count":3,"gap":350,"delay":1000,"shape":"square","tone":"amber"}],"then":{"s3":{"badge":"h1 h2 h3"}}},
+   {"caption":"Then the client commits version 1 to metadata: the file name and its ordered list of block hashes.","packets":[{"from":"lap","to":"ms","label":"v1"},{"from":"ms","to":"mdb","label":"h1,h2,h3","delay":1000}],"then":{"mdb":{"badge":"v1"}}}
+  ]},
+  {"label":"Edit one paragraph","steps":[
+   {"caption":"You edit one paragraph. Only the middle block changes, so its hash becomes h4. Blocks h1 and h3 are untouched.","set":{"lap":{"badge":"h1 h4 h3"},"s3":{"badge":"h1 h2 h3"},"mdb":{"badge":"v1"}}},
+   {"caption":"The client asks which hashes the store is missing. The answer: just h4.","packets":[{"from":"lap","to":"bs","label":"have?"},{"from":"bs","to":"lap","label":"need h4","delay":1000,"tone":"green"}]},
+   {"caption":"One 4 MB block is uploaded instead of the whole file. On a 1 GB file that is a 250x saving.","packets":[{"from":"lap","to":"bs","label":"h4","shape":"square","tone":"amber"},{"from":"bs","to":"s3","delay":1000,"shape":"square","tone":"amber"}],"then":{"s3":{"badge":"h1 h2 h3 h4"}}},
+   {"caption":"Commit version 2 as h1, h4, h3. Version 1 still points at h2, which gives you version history for free.","packets":[{"from":"lap","to":"ms","label":"v2"},{"from":"ms","to":"mdb","delay":1000}],"then":{"mdb":{"badge":"v1 v2"}}}
+  ]},
+  {"label":"Dedup across users","steps":[
+   {"caption":"You save a popular PDF that someone else already uploaded. Its blocks hash to h7 and h8.","set":{"lap":{"badge":"h7 h8"},"s3":{"badge":"has h7 h8"}}},
+   {"caption":"The block store already has both hashes, so zero bytes are uploaded.","packets":[{"from":"lap","to":"bs","label":"have?"},{"from":"bs","to":"lap","label":"all present","delay":1000,"tone":"green"}],"then":{"lap":{"badge":"0 bytes sent","badgeTone":"green"}}},
+   {"caption":"Only a metadata row is written. Storage and bandwidth saved; access control lives in metadata, not in the blocks.","packets":[{"from":"lap","to":"ms","label":"commit"},{"from":"ms","to":"mdb","delay":1000}]}
+  ]},
+  {"label":"Sync to phone","steps":[
+   {"caption":"The laptop commits version 2 of a file.","packets":[{"from":"lap","to":"ms","label":"v2"},{"from":"ms","to":"mdb","delay":900}]},
+   {"caption":"The metadata service tells the notification service, which pushes a small message over the phone's open WebSocket.","packets":[{"from":"ms","to":"ns","label":"changed"},{"from":"ns","to":"ph","label":"v2 ready","delay":1000,"tone":"green"}]},
+   {"caption":"The phone compares block lists, sees it already has h1 and h3, and downloads only h4.","packets":[{"from":"ph","to":"bs","label":"get h4"},{"from":"bs","to":"ph","label":"h4","delay":1100,"shape":"square","tone":"amber"}],"then":{"ph":{"badge":"v2","badgeTone":"green"}}}
+  ]},
+  {"label":"Offline conflict","steps":[
+   {"caption":"Laptop and phone both edit the same file while offline, each starting from version 1.","set":{"lap":{"badge":"edit A"},"ph":{"badge":"edit B"},"mdb":{"badge":"v1"}}},
+   {"caption":"The laptop reconnects first and commits v2 on top of v1. Accepted.","packets":[{"from":"lap","to":"ms","label":"v2 on v1","tone":"green"}],"then":{"mdb":{"badge":"v2"}}},
+   {"caption":"The phone tries to commit on top of v1 too, but the latest is v2. Instead of overwriting, the server saves the phone's version as a <b>conflicted copy</b> and lets the human decide.","packets":[{"from":"ph","to":"ms","label":"v2 on v1","tone":"red","via":[{"x":170,"y":235}]}],"then":{"ms":{"badge":"conflict","badgeTone":"red"},"mdb":{"badge":"v2 + copy"}}}
+  ]}
+ ]}
+</script></div>
+  <h3>Key deep dives</h3>
+  <ul>
+    <li><strong>Chunking:</strong> split files into ~4 MB blocks. Edit one paragraph of a 1 GB file and only one block is uploaded.</li>
+    <li><strong>Dedup:</strong> each block is named by its SHA 256 hash. If the block store already has that hash (from you or anyone), skip the upload.</li>
+    <li><strong>Metadata DB:</strong> files, versions, and the ordered list of block hashes per version. Needs strong consistency, so SQL, sharded by user or namespace.</li>
+    <li><strong>Sync:</strong> a client commits a new version to metadata; the notification service tells the user's other devices, which fetch the new block list and download only missing blocks.</li>
+    <li><strong>Conflicts:</strong> if two devices edit offline, keep both and create a "conflicted copy" rather than silently overwriting.</li>
+  </ul>
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"How much does chunking save on an edit?","hint":"Drag the sliders",
+ "inputs":[
+  {"id":"fsz","label":"File size","min":1000000,"max":10000000000,"log":true,"value":1000000000,"format":"bytes"},
+  {"id":"cmb","label":"Chunk size","min":1,"max":16,"value":4,"unit":"MB"},
+  {"id":"ed","label":"Separate small edits","min":1,"max":50,"value":1}
+ ],
+ "outputs":[
+  {"label":"Blocks in the file","expr":"ceil(fsz/1000000/cmb)","format":"int","tone":"brand"},
+  {"label":"Blocks uploaded","expr":"min(ed,ceil(fsz/1000000/cmb))","format":"int","tone":"amber","note":"'worst case, each edit touches a different block'"},
+  {"label":"Bytes uploaded","expr":"min(ed*cmb*1000000,fsz)","format":"bytes","tone":"green","bar":"min(ed*cmb*1000000,fsz)/fsz"},
+  {"label":"Saved versus whole file","expr":"1-min(ed*cmb*1000000,fsz)/fsz","format":"pct","tone":"blue"}
+ ],
+ "caption":"Smaller chunks save more bandwidth per edit but mean more hashes and more metadata rows. Around 4 MB is a common middle ground. Insertions that shift bytes can change every later block, which is why some systems use content defined chunking."}
+</script></div>
+</section>
+
+<section class="topic" id="more-problems">
+  <h2>Fifteen more problems to practice</h2>
+  <p class="sub">With a one line hint each, so you know which muscle it trains.</p>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Which building blocks does each problem train?","hint":"Pick a problem","width":640,"height":330,"autoplay":false,
+ "intro":"Every problem below is a remix of the same dozen building blocks. Pick one to light up the blocks it leans on.",
+ "nodes":[
+  {"id":"p","x":320,"y":165,"label":"Pick a problem","w":170,"h":56,"tone":"ink"},
+  {"id":"redis","x":90,"y":55,"label":"Redis cache","sub":"sorted sets, TTL","w":128,"tone":"amber","dim":true},
+  {"id":"blob","x":245,"y":50,"label":"Blob + CDN","w":120,"tone":"green","dim":true},
+  {"id":"shard","x":395,"y":50,"label":"Sharded DB","w":120,"tone":"amber","dim":true},
+  {"id":"kafka","shape":"queue","x":550,"y":55,"label":"Kafka log","w":120,"tone":"muted","dim":true},
+  {"id":"ring","x":90,"y":165,"label":"Consistent\nhashing","w":124,"h":50,"tone":"brand","dim":true},
+  {"id":"stream","x":550,"y":165,"label":"Stream\nprocessing","w":124,"h":50,"tone":"blue","dim":true},
+  {"id":"geo","x":90,"y":275,"label":"Geo index","sub":"geohash, quadtree","w":128,"tone":"green","dim":true},
+  {"id":"ws","x":245,"y":280,"label":"WebSockets","w":120,"tone":"blue","dim":true},
+  {"id":"cons","x":395,"y":280,"label":"Consensus\nleader","w":120,"h":50,"tone":"red","dim":true},
+  {"id":"search","x":550,"y":275,"label":"Search index","w":124,"tone":"brand","dim":true}
+ ],
+ "edges":[
+  {"from":"p","to":"redis","arrow":false,"dashed":true},{"from":"p","to":"blob","arrow":false,"dashed":true},{"from":"p","to":"shard","arrow":false,"dashed":true},{"from":"p","to":"kafka","arrow":false,"dashed":true},
+  {"from":"p","to":"ring","arrow":false,"dashed":true},{"from":"p","to":"stream","arrow":false,"dashed":true},
+  {"from":"p","to":"geo","arrow":false,"dashed":true},{"from":"p","to":"ws","arrow":false,"dashed":true},{"from":"p","to":"cons","arrow":false,"dashed":true},{"from":"p","to":"search","arrow":false,"dashed":true}
+ ],
+ "scenarios":[
+  {"label":"Pastebin","steps":[
+   {"caption":"Pastebin is a URL shortener whose payload is a blob of text: short key in a sharded KV store, the text in object storage behind a CDN, hot pastes cached.","set":{"p":{"label":"Pastebin"}},"packets":[{"from":"p","to":"blob"},{"from":"p","to":"shard"},{"from":"p","to":"redis"}],"then":{"blob":{"dim":false,"hl":true},"shard":{"dim":false,"hl":true},"redis":{"dim":false,"hl":true}}},
+   {"caption":"Twist to mention: <b>expiry</b>. A TTL column plus a lazy delete on read and a background sweeper."}]},
+  {"label":"Distributed cache","steps":[
+   {"caption":"A Memcached style cluster: keys spread with consistent hashing, each node an LRU cache.","set":{"p":{"label":"Distributed cache"}},"packets":[{"from":"p","to":"ring"},{"from":"p","to":"redis"}],"then":{"ring":{"dim":false,"hl":true},"redis":{"dim":false,"hl":true}}},
+   {"caption":"Twist to mention: <b>hot keys</b>. Replicate them to several nodes or add a small local cache in front."}]},
+  {"label":"Instagram","steps":[
+   {"caption":"Photos go to blob storage plus CDN, metadata in a DB sharded by user, feeds built with hybrid fan out through Kafka and Redis.","set":{"p":{"label":"Instagram"}},"packets":[{"from":"p","to":"blob"},{"from":"p","to":"shard"},{"from":"p","to":"kafka"},{"from":"p","to":"redis"}],"then":{"blob":{"dim":false,"hl":true},"shard":{"dim":false,"hl":true},"kafka":{"dim":false,"hl":true},"redis":{"dim":false,"hl":true}}},
+   {"caption":"Twist to mention: <b>celebrities</b>. Pull their posts at read time instead of pushing to millions."}]},
+  {"label":"Twitter search","steps":[
+   {"caption":"Tweets stream through Kafka into an inverted index, searchable within seconds.","set":{"p":{"label":"Twitter search"}},"packets":[{"from":"p","to":"kafka"},{"from":"p","to":"search"}],"then":{"kafka":{"dim":false,"hl":true},"search":{"dim":false,"hl":true}}},
+   {"caption":"Twist to mention: <b>index partitioning</b>. By time (recent tweets are hottest) or by term, and the scatter gather cost of each."}]},
+  {"label":"Proximity (Yelp)","steps":[
+   {"caption":"Businesses rarely move, so a geohash or quadtree index is built once and cached heavily.","set":{"p":{"label":"Proximity service"}},"packets":[{"from":"p","to":"geo"},{"from":"p","to":"redis"}],"then":{"geo":{"dim":false,"hl":true},"redis":{"dim":false,"hl":true}}},
+   {"caption":"Twist to mention: <b>cell edges</b>. Search the neighbouring cells too, or nearby places get missed."}]},
+  {"label":"Leaderboard","steps":[
+   {"caption":"A Redis sorted set: ZADD to update a score, ZREVRANGE for the top N, ZREVRANK for your position.","set":{"p":{"label":"Leaderboard"}},"packets":[{"from":"p","to":"redis"}],"then":{"redis":{"dim":false,"hl":true}}},
+   {"caption":"Twist to mention: <b>scale</b>. Shard by game or region, and accept approximate global ranks for the long tail."}]},
+  {"label":"Google Docs","steps":[
+   {"caption":"Each document has one server holding live state; editors connect over WebSockets and the doc is persisted to a sharded store.","set":{"p":{"label":"Collaborative docs"}},"packets":[{"from":"p","to":"ws"},{"from":"p","to":"shard"}],"then":{"ws":{"dim":false,"hl":true},"shard":{"dim":false,"hl":true}}},
+   {"caption":"Twist to mention: <b>concurrent edits</b>. Operational transformation or CRDTs so everyone converges on the same text."}]},
+  {"label":"Message queue","steps":[
+   {"caption":"Build Kafka: a partitioned append only log, replicated, with a controller chosen by consensus.","set":{"p":{"label":"Message queue"}},"packets":[{"from":"p","to":"kafka"},{"from":"p","to":"cons"}],"then":{"kafka":{"dim":false,"hl":true},"cons":{"dim":false,"hl":true}}},
+   {"caption":"Twist to mention: <b>in sync replicas</b>. Only acknowledge when the ISR has the write, so a leader failover loses nothing."}]},
+  {"label":"Ad click aggregation","steps":[
+   {"caption":"Clicks land in Kafka, Flink counts them in time windows, results go to an OLAP store.","set":{"p":{"label":"Ad click counts"}},"packets":[{"from":"p","to":"kafka"},{"from":"p","to":"stream"}],"then":{"kafka":{"dim":false,"hl":true},"stream":{"dim":false,"hl":true}}},
+   {"caption":"Twist to mention: <b>exactly once and late events</b>. Idempotent sinks, watermarks, and a nightly batch reconciliation."}]},
+  {"label":"Job scheduler","steps":[
+   {"caption":"A durable job table in a sharded DB, with a leader elected through consensus to hand out work.","set":{"p":{"label":"Job scheduler"}},"packets":[{"from":"p","to":"shard"},{"from":"p","to":"cons"}],"then":{"shard":{"dim":false,"hl":true},"cons":{"dim":false,"hl":true}}},
+   {"caption":"Twist to mention: <b>at least once</b>. A worker can die mid job, so jobs must be idempotent."}]},
+  {"label":"Live comments","steps":[
+   {"caption":"Pub/sub per live video through Kafka, fanned out to viewers by tiers of WebSocket servers.","set":{"p":{"label":"Live comments"}},"packets":[{"from":"p","to":"kafka"},{"from":"p","to":"ws"}],"then":{"kafka":{"dim":false,"hl":true},"ws":{"dim":false,"hl":true}}},
+   {"caption":"Twist to mention: <b>huge streams</b>. Sample or aggregate comments when millions watch, nobody can read them all anyway."}]}
+ ]}
+</script></div>
+  <table>
+    <thead><tr><th>#</th><th>Problem</th><th>The hint</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Pastebin</td><td>URL shortener plus blob storage for the text, with expiry.</td></tr>
+      <tr><td>2</td><td>Unique ID generator</td><td>Snowflake: timestamp, machine id, sequence; discuss clock skew.</td></tr>
+      <tr><td>3</td><td>Distributed cache (Memcached)</td><td>Consistent hashing, LRU eviction, replication for hot keys.</td></tr>
+      <tr><td>4</td><td>Instagram</td><td>Media in S3 plus CDN, news feed hybrid fan out, metadata sharded by user.</td></tr>
+      <tr><td>5</td><td>Twitter search</td><td>Inverted index in Elasticsearch, near real time indexing from Kafka.</td></tr>
+      <tr><td>6</td><td>Proximity service (Yelp)</td><td>Geohash or quadtree over mostly static businesses; read heavy, cache cells.</td></tr>
+      <tr><td>7</td><td>Leaderboard</td><td>Redis sorted sets (<code>ZADD</code>, <code>ZREVRANGE</code>), shard by game or region.</td></tr>
+      <tr><td>8</td><td>Collaborative docs (Google Docs)</td><td>Operational transformation or CRDTs, WebSockets, per document server.</td></tr>
+      <tr><td>9</td><td>Distributed message queue</td><td>Partitioned append only log, replication with ISR, consumer offsets.</td></tr>
+      <tr><td>10</td><td>Metrics and monitoring system</td><td>Time series DB, downsampling, pull vs push collection, alerting rules.</td></tr>
+      <tr><td>11</td><td>Ad click aggregation</td><td>Kafka plus Flink windows, exactly once via idempotent sinks, reconcile with batch.</td></tr>
+      <tr><td>12</td><td>Distributed job scheduler</td><td>Durable job table, leader election, at least once execution with idempotent jobs.</td></tr>
+      <tr><td>13</td><td>Hotel reservation</td><td>Like ticket booking but with date ranges and overbooking policy.</td></tr>
+      <tr><td>14</td><td>Stock exchange matching engine</td><td>Single threaded in memory order book per symbol, sequencer, event sourcing.</td></tr>
+      <tr><td>15</td><td>Live comments / live reactions</td><td>Pub/sub per live video, WebSocket fan out tiers, sampling at huge scale.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="topic" id="study-plan">
+  <h2>Your four week study plan</h2>
+  <p class="sub">The whole roadmap, scheduled. About 1.5 to 2 hours a day.</p>
+  <table>
+    <thead><tr><th>Week</th><th>Phases</th><th>Focus</th><th>Do this by the weekend</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Phase 1, 2, 3</td><td>Foundations, distributed systems, CAP, architectures, protocols</td><td>Explain CAP, scaling, REST vs WebSockets and monolith vs microservices out loud without notes. Redo the availability nines math.</td></tr>
+      <tr><td>2</td><td>Phase 4, 5</td><td>Load balancing, caching, CDN, databases, indexing, sharding</td><td>For five apps you use daily, decide SQL or NoSQL and the partition key. Draw a cache aside read path.</td></tr>
+      <tr><td>3</td><td>Phase 6, 7</td><td>Queues, Kafka, consensus, transactions, resiliency patterns</td><td>Explain Kafka partitions and consumer groups, Raft leader election, saga vs 2PC, idempotency.</td></tr>
+      <tr><td>4</td><td>Phase 8, 9</td><td>Case studies and classic problems</td><td>Do one full 45 minute mock per day with a timer: crawler, Uber, chat, URL shortener, rate limiter, news feed, ticket booking. Record yourself.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout tip"><strong>Interview tip</strong><p>Practice speaking, not just reading. Grab a friend or record yourself on a blank whiteboard. The first mock will feel awkward, the fifth will feel like a conversation, and that difference is exactly what interviewers notice.</p></div>
+</section>
+
+<section class="topic" id="rapid-fire">
+  <h2>Rapid fire round</h2>
+  <p class="sub">Twenty questions. Answer each in under 30 seconds, then check.</p>
+  <details class="qa"><summary>Roughly how many requests per second is 1 billion requests per day?</summary><div class="ans"><p>About 12,000 per second (10<sup>9</sup> ÷ ~10<sup>5</sup>), and plan for 2 to 5 times that at peak.</p></div></details>
+  <details class="qa"><summary>How many characters does a short URL need for 365 billion links?</summary><div class="ans"><p>7 base62 characters: 62<sup>7</sup> ≈ 3.5 trillion, comfortably more than 365 billion.</p></div></details>
+  <details class="qa"><summary>301 or 302 for a URL shortener redirect?</summary><div class="ans"><p>302 if you want to count every click; 301 if you want browsers to cache and reduce load.</p></div></details>
+  <details class="qa"><summary>Why run the token bucket logic as a Lua script in Redis?</summary><div class="ans"><p>To make read, refill and decrement atomic so concurrent gateways cannot both spend the last token.</p></div></details>
+  <details class="qa"><summary>How do you handle celebrities in a news feed?</summary><div class="ans"><p>Hybrid fan out: push posts of normal users into follower feeds, but pull celebrity posts at read time and merge.</p></div></details>
+  <details class="qa"><summary>What makes autocomplete fast?</summary><div class="ans"><p>A trie with precomputed top k suggestions at each node, served from memory and caches, rebuilt offline from logs.</p></div></details>
+  <details class="qa"><summary>What is adaptive bitrate streaming?</summary><div class="ans"><p>Video is cut into short segments at multiple bitrates listed in a manifest (HLS or DASH), and the player picks the bitrate for each next segment based on current bandwidth.</p></div></details>
+  <details class="qa"><summary>What does W + R &gt; N guarantee?</summary><div class="ans"><p>Read and write quorums overlap, so every read includes at least one replica with the latest acknowledged write.</p></div></details>
+  <details class="qa"><summary>What are Merkle trees used for in a KV store?</summary><div class="ans"><p>Anti entropy: replicas compare hash trees and sync only the ranges that differ.</p></div></details>
+  <details class="qa"><summary>What are virtual nodes in consistent hashing?</summary><div class="ans"><p>Each physical server takes many positions on the ring so load spreads evenly and rebalancing is smoother.</p></div></details>
+  <details class="qa"><summary>How do you stop double booking a seat?</summary><div class="ans"><p>An atomic conditional update (AVAILABLE → HELD with an expiry) in a strongly consistent DB, or a Redis SET NX with TTL backed by the DB.</p></div></details>
+  <details class="qa"><summary>What is an idempotency key?</summary><div class="ans"><p>A client generated unique id per operation; the server stores the result under it so retries return the same result instead of repeating the side effect.</p></div></details>
+  <details class="qa"><summary>Why a double entry ledger?</summary><div class="ans"><p>Every transfer is a balanced pair of entries, append only, so money can be audited and any inconsistency shows up as an imbalance.</p></div></details>
+  <details class="qa"><summary>What problem does the transactional outbox solve?</summary><div class="ans"><p>Updating the DB and publishing an event atomically: both go in one transaction, and a relay publishes the event afterwards.</p></div></details>
+  <details class="qa"><summary>Why chunk files in a Dropbox design?</summary><div class="ans"><p>Upload only changed chunks, resume interrupted transfers, and dedup identical chunks by hash.</p></div></details>
+  <details class="qa"><summary>Which database for append heavy chat messages, and which key?</summary><div class="ans"><p>Cassandra (or HBase), partition by conversation id, cluster by time sortable message id.</p></div></details>
+  <details class="qa"><summary>Name three ways to make a system survive a dependency failure.</summary><div class="ans"><p>Timeouts with retries and backoff, circuit breakers, and graceful degradation such as serving stale cache.</p></div></details>
+  <details class="qa"><summary>When would you pick Kafka over RabbitMQ?</summary><div class="ans"><p>When you need very high throughput, replay of history, multiple independent consumer groups and per key ordering. RabbitMQ shines for task queues with complex routing and per message acks.</p></div></details>
+  <details class="qa"><summary>What is the first thing to do when given a design question?</summary><div class="ans"><p>Clarify requirements and scope: functional features, non functional goals, scale, and what is out of scope.</p></div></details>
+  <details class="qa"><summary>Your design hits a write bottleneck on the primary DB at 10x. What now?</summary><div class="ans"><p>Shard by a well chosen key, move non critical writes to async via a queue, batch writes, or move that data to a write optimized store like Cassandra. Then re check hot keys.</p></div></details>
+  <div class="callout tip"><strong>Interview tip</strong><p>You made it through all nine phases. Go back to the roadmap, check which sections you have not marked as understood yet, and revisit those first. Then start mocking. You have got this.</p></div>
+</section>
+
+</main>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>

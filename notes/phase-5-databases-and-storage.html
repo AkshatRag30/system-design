@@ -1,0 +1,1456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phase 5 · Databases and Storage</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/viz.js"></script>
+</head>
+<body data-phase="5">
+<div class="layout">
+<nav class="toc"></nav>
+<main>
+
+<div class="hero">
+  <div class="kicker">Phase 5 of 9 · Intermediate to Advanced</div>
+  <h1>Databases and Storage</h1>
+  <p>Almost every system design interview eventually becomes a data question: where does it live, how is it shaped, how does it survive crashes, and how does it grow past one machine? This phase takes you from plain files all the way to sharding, quorums and write ahead logs.</p>
+  <div class="meta"><span>~60 min read</span><span>21 topics</span><span>12 practice questions</span><span>Builds on Phases 2 and 4</span></div>
+</div>
+
+<section class="topic" id="why-databases">
+  <h2>From plain files to databases</h2>
+  <p class="sub">Why we stopped saving everything in text files, and what went wrong when we did.</p>
+  <p>Picture a small school in the 1950s that keeps every student record on index cards in a cabinet. It works fine for a hundred students. Now imagine ten thousand students, three offices that each keep their own copy of the cards, and five clerks updating them at the same time. Cards go missing, copies disagree, and finding "every student from Pune who scored above 80" means flipping through every single card. That is exactly the story of file based storage in software.</p>
+  <p>File based storage means your program writes data straight into files and folders on disk, and every program is responsible for reading and interpreting those files on its own. It came into use around the 1950s and it is still everywhere today (logs, CSV exports, config files). It just breaks down as soon as data is shared, large, or changes often.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title": "What goes wrong with plain files",
+ "hint": "Pick a failure, then play or step",
+ "width": 640, "height": 310,
+ "intro": "Three programs each keep their own file. Pick a scenario above to watch a classic file storage failure, and how a DBMS avoids it.",
+ "nodes": [
+  {"id":"a1","x":90,"y":60,"label":"Billing app","tone":"blue"},
+  {"id":"a2","x":90,"y":155,"label":"Shipping app","tone":"blue"},
+  {"id":"a3","x":90,"y":250,"label":"Support app","tone":"blue"},
+  {"id":"f1","x":320,"y":60,"label":"billing.txt","sub":"city: Pune","tone":"amber","w":124},
+  {"id":"f2","x":320,"y":155,"label":"shipping.txt","sub":"city: Pune","tone":"amber","w":124},
+  {"id":"f3","x":320,"y":250,"label":"support.txt","sub":"city: Pune","tone":"amber","w":124},
+  {"id":"db","shape":"db","x":540,"y":155,"label":"DBMS","sub":"one shared copy","tone":"green","w":130,"h":70,"hidden":true}
+ ],
+ "edges": [
+  {"from":"a1","to":"f1"},{"from":"a2","to":"f2"},{"from":"a3","to":"f3"},
+  {"from":"a1","to":"f2","hidden":true},
+  {"from":"a1","to":"db","hidden":true},{"from":"a2","to":"db","hidden":true},{"from":"a3","to":"db","hidden":true}
+ ],
+ "scenarios": [
+  {"label":"Update anomaly","steps":[
+   {"caption":"Customer 7 moves from Pune to Mumbai. The billing app updates <b>its</b> file.","packets":[{"from":"a1","to":"f1","label":"Mumbai"}],"then":{"f1":{"sub":"city: Mumbai"}}},
+   {"caption":"The shipping app updates its own copy too.","packets":[{"from":"a2","to":"f2","label":"Mumbai"}],"then":{"f2":{"sub":"city: Mumbai"}}},
+   {"caption":"Nobody told the support app. Its file still says Pune, so the three copies now <b>disagree</b>. That is an update anomaly caused by redundancy.","set":{"f3":{"tone":"red","badge":"stale","hl":true}}},
+   {"caption":"A DBMS keeps <b>one</b> customers row that every app reads through the same engine. Change it once and everyone sees Mumbai.","set":{"f1":{"dim":true},"f2":{"dim":true},"f3":{"dim":true,"hl":false},"db":{"hidden":false,"sub":"city: Mumbai"}},"edgeSet":{"a1>db":{"hidden":false},"a2>db":{"hidden":false},"a3>db":{"hidden":false}},"packets":[{"from":"db","to":"a1","label":"Mumbai"},{"from":"db","to":"a2","label":"Mumbai"},{"from":"db","to":"a3","label":"Mumbai"}]}
+  ]},
+  {"label":"Two writers, one file","steps":[
+   {"caption":"Now the shipping file holds stock: 10 pens. Billing and shipping both sell one pen at the same moment and both <b>read</b> 10.","set":{"f2":{"label":"stock.txt","sub":"pens: 10"},"f1":{"dim":true},"f3":{"dim":true}},"edgeSet":{"a1>f2":{"hidden":false}},"packets":[{"from":"f2","to":"a1","label":"10"},{"from":"f2","to":"a2","label":"10"}]},
+   {"caption":"Each computes 10 minus 1 and writes <b>9</b>. The second write silently overwrites the first.","packets":[{"from":"a1","to":"f2","label":"9"},{"from":"a2","to":"f2","label":"9","delay":300}],"then":{"f2":{"sub":"pens: 9","tone":"red","badge":"lost update"}}},
+   {"caption":"Two pens sold but stock dropped by one. A DBMS prevents this with transactions, row locks or MVCC, so the second sale sees 9 and writes 8.","set":{"f2":{"sub":"DBMS: pens 8","tone":"green","badge":"locked"}}}
+  ]},
+  {"label":"Find one record","steps":[
+   {"caption":"Support wants the record of student 9,412 in a file with 10,000 lines. With no index the only option is to read <b>line by line</b>.","set":{"f3":{"label":"students.txt","sub":"10,000 lines"},"f1":{"dim":true},"f2":{"dim":true}},"packets":[{"from":"f3","to":"a3","count":8,"gap":180,"dur":700,"label":"line"}]},
+   {"caption":"On average that is half the file per lookup: O(n). A DBMS index jumps almost straight to the row in O(log n).","set":{"f3":{"badge":"O(n) scan","tone":"red"}}}
+  ]},
+  {"label":"Power cut mid write","steps":[
+   {"caption":"The billing app starts rewriting its file to change one record.","packets":[{"from":"a1","to":"f1","label":"write","lost":true}]},
+   {"caption":"Power fails halfway. The file now holds half old and half new bytes: <b>corrupted</b>, and there is no record of what was intended.","set":{"f1":{"tone":"red","badge":"corrupted","sub":"half written"}}},
+   {"caption":"A DBMS first appends the change to a write ahead log and fsyncs it, so after a crash it can redo or undo cleanly. More on that at the end of this page.","set":{"db":{"hidden":false,"sub":"WAL protects it"}}}
+  ]}
+ ]
+}
+</script></div>
+
+  <div class="callout note"><strong>From your notes</strong>
+  <p>You listed the challenges of file based storage: it creates anomalies with CRUD operations (read anomaly, update anomaly and so on), leads to redundancy, cannot be used for scaling, relies on the security provided by the operating system, does not allow random access, and because data is accessed sequentially, queries are comparatively slower.</p></div>
+
+  <table>
+    <thead><tr><th>Problem with files</th><th>What it looks like in practice</th><th>How a DBMS fixes it</th></tr></thead>
+    <tbody>
+      <tr><td>Update anomaly</td><td>A customer's address is stored in five files, you update four and forget one.</td><td>Store each fact once (normalization) and link to it with keys.</td></tr>
+      <tr><td>Redundancy</td><td>The same data copied across many files wastes space and drifts out of sync.</td><td>A single shared, managed copy with constraints.</td></tr>
+      <tr><td>No concurrency control</td><td>Two programs write the same file at once and one overwrites the other.</td><td>Transactions, locks and MVCC.</td></tr>
+      <tr><td>Slow, sequential access</td><td>Finding one record means scanning the whole file.</td><td>Indexes give near direct access to a row.</td></tr>
+      <tr><td>Weak security</td><td>Only operating system permissions: you can read the whole file or none of it.</td><td>Users, roles and permissions down to tables, rows or columns.</td></tr>
+      <tr><td>No crash safety</td><td>Power fails halfway through a write and the file is corrupted.</td><td>Write ahead log plus recovery.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout tip"><strong>Interview tip</strong><p>You will rarely be asked "why not files?" directly, but knowing these pain points lets you justify every database choice later. When you say "I'll put this in Postgres", you are buying atomic updates, indexes, concurrency control and crash recovery. Say that out loud.</p></div>
+</section>
+
+<section class="topic" id="dbms-layers">
+  <h2>What a DBMS really is</h2>
+  <p class="sub">The data is the core, and a whole software layer wraps around it.</p>
+  <p>A Database Management System is the software that sits between your application and the bytes on disk. You never touch the files directly; you talk to the DBMS in a language like SQL, and it decides how to find, store, lock and protect the data.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title": "Follow one query through the DBMS layers",
+ "hint": "Choose a query type",
+ "width": 640, "height": 310,
+ "intro": "Your app only speaks SQL to the outer layer. Pick a query to see which inner layers it travels through.",
+ "zones": [
+  {"x":125,"y":95,"w":250,"h":110,"label":"Management layer","tone":"brand"},
+  {"x":385,"y":15,"w":125,"h":285,"label":"Storage engine","tone":"green"}
+ ],
+ "nodes": [
+  {"id":"app","shape":"user","x":60,"y":140,"label":"App"},
+  {"id":"parse","x":185,"y":155,"label":"Parser","sub":"syntax, auth","w":100},
+  {"id":"opt","x":310,"y":155,"label":"Optimizer","sub":"picks a plan","w":110},
+  {"id":"exec","x":447,"y":155,"label":"Executor","sub":"runs the plan","w":108,"tone":"green"},
+  {"id":"buf","x":447,"y":72,"label":"Buffer pool","sub":"pages in RAM","w":108,"tone":"green"},
+  {"id":"lock","x":447,"y":250,"label":"Lock manager","w":108,"tone":"green"},
+  {"id":"disk","shape":"db","x":575,"y":95,"label":"Data files","w":90,"tone":"amber"},
+  {"id":"wal","shape":"db","x":575,"y":230,"label":"WAL","sub":"log","w":90,"tone":"amber"}
+ ],
+ "edges": [
+  {"from":"app","to":"parse"},{"from":"parse","to":"opt"},{"from":"opt","to":"exec"},
+  {"from":"exec","to":"buf"},{"from":"exec","to":"lock"},{"from":"buf","to":"disk"},{"from":"exec","to":"wal"},
+  {"from":"exec","to":"app","curve":-110,"dashed":true}
+ ],
+ "scenarios": [
+  {"label":"Read, cold cache","steps":[
+   {"caption":"The app sends <code>SELECT * FROM orders WHERE id = 42</code>. The parser checks syntax and whether you are allowed to read <code>orders</code>.","packets":[{"from":"app","to":"parse","label":"SELECT"}],"then":{"parse":{"hl":true}}},
+   {"caption":"The optimizer sees an index on <code>id</code> and chooses an index seek instead of a full scan.","set":{"parse":{"hl":false}},"packets":[{"from":"parse","to":"opt","label":"query tree"}],"then":{"opt":{"hl":true,"sub":"plan: index seek"}}},
+   {"caption":"The executor asks the buffer pool for the page. It is not in RAM yet (a cache miss), so it is read from the data files.","set":{"opt":{"hl":false}},"seq":true,"packets":[{"from":"opt","to":"exec","label":"plan"},{"from":"exec","to":"buf","label":"page?"},{"from":"buf","to":"disk","label":"miss"},{"from":"disk","to":"buf","label":"page 7"}],"then":{"buf":{"badge":"page 7 cached"}}},
+   {"caption":"Rows go back to the app. You only described <b>what</b> you wanted; the DBMS decided <b>how</b>.","packets":[{"from":"exec","to":"app","label":"1 row"}]}
+  ]},
+  {"label":"Read, warm cache","steps":[
+   {"caption":"Same query again. Parsing and planning are quick (often cached as a prepared statement).","seq":true,"packets":[{"from":"app","to":"parse","label":"SELECT"},{"from":"parse","to":"opt"},{"from":"opt","to":"exec","label":"plan"}]},
+   {"caption":"This time page 7 is already in the buffer pool, so there is <b>no disk read</b> at all. Memory hits are why a warm database is so fast.","set":{"buf":{"badge":"hit","hl":true}},"seq":true,"packets":[{"from":"exec","to":"buf","label":"page?"},{"from":"buf","to":"exec","label":"page 7"}]},
+   {"caption":"Answer returned in well under a millisecond.","packets":[{"from":"exec","to":"app","label":"1 row"}]}
+  ]},
+  {"label":"Write","steps":[
+   {"caption":"The app sends <code>UPDATE orders SET status = 'paid' WHERE id = 42</code>. It is parsed and planned like a read.","seq":true,"packets":[{"from":"app","to":"parse","label":"UPDATE"},{"from":"parse","to":"opt"},{"from":"opt","to":"exec","label":"plan"}]},
+   {"caption":"The lock manager grants a row lock, so no other writer can change order 42 at the same time.","packets":[{"from":"exec","to":"lock","label":"lock row"}],"then":{"lock":{"badge":"row 42","hl":true}}},
+   {"caption":"The change is appended to the <b>write ahead log</b> and fsynced, then the page is modified in the buffer pool (now a dirty page).","set":{"lock":{"hl":false}},"seq":true,"packets":[{"from":"exec","to":"wal","label":"log record"},{"from":"exec","to":"buf","label":"modify"}],"then":{"wal":{"badge":"fsync"},"buf":{"badge":"dirty page"}}},
+   {"caption":"Commit returns OK. The dirty page reaches the data files <b>later</b> at a checkpoint; the log already guarantees durability.","packets":[{"from":"exec","to":"app","label":"OK"},{"from":"buf","to":"disk","label":"later","delay":900}],"then":{"lock":{"badge":""}}}
+  ]}
+ ]
+}
+</script></div>
+
+  <figure class="svg">
+    <svg viewBox="0 0 560 300" role="img" aria-label="DBMS layers">
+      <ellipse cx="280" cy="150" rx="250" ry="130" style="fill:var(--brand-soft);stroke:var(--brand);stroke-width:2"/>
+      <ellipse cx="280" cy="160" rx="170" ry="88" style="fill:var(--paper);stroke:var(--brand);stroke-width:2;stroke-dasharray:6 4"/>
+      <ellipse cx="280" cy="170" rx="90" ry="45" style="fill:var(--amber-soft);stroke:var(--amber);stroke-width:2"/>
+      <text x="280" y="44" text-anchor="middle" style="fill:var(--brand-ink);font-weight:700;font-size:15px">Management system: SQL parser, query optimizer, auth</text>
+      <text x="280" y="98" text-anchor="middle" style="fill:var(--ink);font-size:14px">Storage engine: indexes, buffer cache, locks, log</text>
+      <text x="280" y="166" text-anchor="middle" style="fill:var(--amber);font-weight:700;font-size:15px">Database</text>
+      <text x="280" y="186" text-anchor="middle" style="fill:var(--amber);font-size:12px">physical files on disk</text>
+      <text x="280" y="290" text-anchor="middle" style="fill:var(--muted);font-size:13px">Your app only ever talks to the outer layer</text>
+    </svg>
+    <figcaption>A DBMS is layers of software wrapped around the physical data, just like the circle you drew in your notes.</figcaption>
+  </figure>
+
+  <div class="callout note"><strong>From your notes</strong><p>At its core lies the database, surrounded by a management system (the software layer) with the physical layer where data is stored underneath. Examples were Oracle, MySQL and MongoDB. You noted three key properties: it uses a declarative language, it supports different layers of authentication and authorization, and it helps remove redundancy.</p></div>
+
+  <p><strong>Declarative</strong> is the important word. In SQL you say <em>what</em> you want ("give me all orders over 500 from last week"), not <em>how</em> to fetch it. The query optimizer chooses whether to use an index, which table to read first, and how to join. That is why the same query can go from 30 seconds to 30 milliseconds after you add one index, without changing a line of your code.</p>
+  <div class="keyterms"><span>Query parser</span><span>Query optimizer</span><span>Execution plan</span><span>Buffer pool</span><span>Storage engine</span><span>Transaction manager</span><span>Lock manager</span><span>Recovery manager</span></div>
+</section>
+
+<section class="topic" id="relational-model">
+  <h2>The relational model: tables, keys and relationships</h2>
+  <p class="sub">Modelling real world things and the links between them.</p>
+  <p>A Relational Database Management System (RDBMS) such as MySQL, PostgreSQL, Oracle or SQL Server stores data in <strong>tables</strong> (also called relations). Each table has fixed <strong>columns</strong>, and each <strong>row</strong> is one record. Think of a well organised spreadsheet where every sheet has strict rules about what goes in each column.</p>
+
+  <h3>Keys, the glue of the relational world</h3>
+  <div class="grid2">
+    <div class="card"><h4>Primary key</h4><p>Uniquely identifies a row in its table, never null. Example: <code>user_id</code>.</p></div>
+    <div class="card"><h4>Foreign key</h4><p>A column that points at another table's primary key, creating a relationship the database enforces. Example: <code>comments.post_id</code>.</p></div>
+    <div class="card"><h4>Candidate key</h4><p>Any column set that could serve as the primary key, like email or phone number.</p></div>
+    <div class="card"><h4>Composite key</h4><p>A key made of several columns together, like <code>(student_id, course_id)</code>.</p></div>
+  </div>
+
+  <h3>The four relationship types</h3>
+  <table>
+    <thead><tr><th>Relationship</th><th>Example from your notes</th><th>How you model it</th></tr></thead>
+    <tbody>
+      <tr><td>One to one</td><td>Every person has one Aadhaar card.</td><td>Foreign key with a UNIQUE constraint, or simply the same table.</td></tr>
+      <tr><td>One to many</td><td>One post can have many comments.</td><td>Foreign key on the "many" side: <code>comments.post_id</code>.</td></tr>
+      <tr><td>Many to one</td><td>A group of students working on one project (mirror image of one to many).</td><td>Foreign key on the student side: <code>students.project_id</code>.</td></tr>
+      <tr><td>Many to many</td><td>One teacher teaches many students and one student learns from many teachers.</td><td>A third <strong>junction table</strong> holding pairs of foreign keys.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"One to one","text":"Each Aadhaar row stores a person_id marked UNIQUE, so one card can point at exactly one person and no person can get a second card.","viz":"flow","opts":{
+  "title":"One to one: person and Aadhaar card","width":640,"height":330,
+  "nodes":[
+   {"id":"p1","x":130,"y":50,"label":"Person 1","sub":"person_id 1","tone":"blue"},
+   {"id":"p2","x":130,"y":130,"label":"Person 2","sub":"person_id 2","tone":"blue"},
+   {"id":"p3","x":130,"y":210,"label":"Person 3","sub":"person_id 3","tone":"blue"},
+   {"id":"a1","x":490,"y":50,"label":"Card A1","sub":"person_id = 1","tone":"green","w":130},
+   {"id":"a2","x":490,"y":130,"label":"Card A2","sub":"person_id = 2","tone":"green","w":130},
+   {"id":"a3","x":490,"y":210,"label":"Card A3","sub":"person_id = 3","tone":"green","w":130},
+   {"id":"a4","x":490,"y":288,"label":"Card A4","sub":"person_id = 1","tone":"red","w":130,"hidden":true}
+  ],
+  "edges":[{"from":"a1","to":"p1","label":"FK UNIQUE"},{"from":"a2","to":"p2"},{"from":"a3","to":"p3"},{"from":"a4","to":"p1","dashed":true,"tone":"red"}],
+  "steps":[
+   {"caption":"Every card row carries a foreign key to its person.","packets":[{"from":"a1","to":"p1"},{"from":"a2","to":"p2","delay":200},{"from":"a3","to":"p3","delay":400}]},
+   {"caption":"Someone tries to insert a <b>second</b> card for person 1.","set":{"a4":{"hidden":false}},"packets":[{"from":"a4","to":"p1","label":"INSERT","tone":"red","lost":true}]},
+   {"caption":"The UNIQUE constraint on <code>person_id</code> rejects it. That constraint is what turns a one to many link into one to one.","set":{"a4":{"badge":"rejected","dim":true}}}
+  ]}},
+ {"label":"One to many","text":"The foreign key lives on the many side: each comment stores the post_id it belongs to.","viz":"flow","opts":{
+  "title":"One to many: a post and its comments","width":640,"height":290,
+  "nodes":[
+   {"id":"post","x":140,"y":145,"label":"Post 9","sub":"post_id 9 (PK)","tone":"blue","w":130},
+   {"id":"c1","x":490,"y":50,"label":"Comment 1","sub":"post_id = 9","tone":"green","w":130},
+   {"id":"c2","x":490,"y":145,"label":"Comment 2","sub":"post_id = 9","tone":"green","w":130},
+   {"id":"c3","x":490,"y":240,"label":"Comment 3","sub":"post_id = 9","tone":"green","w":130,"hidden":true}
+  ],
+  "edges":[{"from":"c1","to":"post","label":"FK"},{"from":"c2","to":"post"},{"from":"c3","to":"post"}],
+  "steps":[
+   {"caption":"Two comments already point at post 9 through <code>comments.post_id</code>.","packets":[{"from":"c1","to":"post"},{"from":"c2","to":"post","delay":200}]},
+   {"caption":"A new comment is added. The post row does not change at all; we just insert one more row on the many side.","set":{"c3":{"hidden":false,"badge":"new"}},"packets":[{"from":"c3","to":"post","label":"FK 9"}]},
+   {"caption":"Loading the thread is <code>SELECT * FROM comments WHERE post_id = 9</code>, ideally backed by an index on post_id.","packets":[{"from":"post","to":"c1"},{"from":"post","to":"c2"},{"from":"post","to":"c3"}],"then":{"post":{"hl":true}}}
+  ]}},
+ {"label":"Many to one","text":"The mirror image: many students point to one project, so students.project_id holds the foreign key.","viz":"flow","opts":{
+  "title":"Many to one: students on a project","width":640,"height":290,
+  "nodes":[
+   {"id":"s1","x":140,"y":50,"label":"Asha","sub":"project_id = 3","tone":"green","w":130},
+   {"id":"s2","x":140,"y":145,"label":"Ravi","sub":"project_id = 3","tone":"green","w":130},
+   {"id":"s3","x":140,"y":240,"label":"Meera","sub":"project_id = 3","tone":"green","w":130},
+   {"id":"pr","x":490,"y":145,"label":"Project 3","sub":"Library app","tone":"blue","w":130}
+  ],
+  "edges":[{"from":"s1","to":"pr"},{"from":"s2","to":"pr","label":"FK"},{"from":"s3","to":"pr"}],
+  "steps":[
+   {"caption":"Each student row names its one project.","packets":[{"from":"s1","to":"pr"},{"from":"s2","to":"pr","delay":200},{"from":"s3","to":"pr","delay":400}],"then":{"pr":{"hl":true,"badge":"3 students"}}},
+   {"caption":"Try deleting project 3 while students still reference it: the foreign key blocks it (or cascades, if you declared <code>ON DELETE CASCADE</code>).","set":{"pr":{"tone":"red","badge":"delete blocked"}}}
+  ]}},
+ {"label":"Many to many","text":"Neither side can hold a single foreign key, so a junction table stores one row per teacher and student pair.","viz":"flow","opts":{
+  "title":"Many to many through a junction table","width":640,"height":300,
+  "zones":[{"x":245,"y":14,"w":150,"h":276,"label":"teacher_student","tone":"amber"}],
+  "nodes":[
+   {"id":"t1","x":100,"y":95,"label":"Teacher Rao","tone":"blue","w":120},
+   {"id":"t2","x":100,"y":215,"label":"Teacher Iyer","tone":"blue","w":120},
+   {"id":"j1","x":320,"y":65,"label":"Rao · Asha","tone":"amber","w":120},
+   {"id":"j2","x":320,"y":155,"label":"Rao · Ravi","tone":"amber","w":120},
+   {"id":"j3","x":320,"y":245,"label":"Iyer · Asha","tone":"amber","w":120},
+   {"id":"s1","x":545,"y":95,"label":"Asha","tone":"green"},
+   {"id":"s2","x":545,"y":215,"label":"Ravi","tone":"green"}
+  ],
+  "edges":[{"from":"j1","to":"t1"},{"from":"j2","to":"t1"},{"from":"j3","to":"t2"},{"from":"j1","to":"s1"},{"from":"j2","to":"s2"},{"from":"j3","to":"s1"}],
+  "steps":[
+   {"caption":"Each junction row holds two foreign keys: <code>(teacher_id, student_id)</code>, usually also the composite primary key.","set":{"j1":{"hl":true},"j2":{"hl":true},"j3":{"hl":true}}},
+   {"caption":"<b>Who does Rao teach?</b> Follow Rao's two junction rows to Asha and Ravi.","set":{"j1":{"hl":false},"j2":{"hl":false},"j3":{"hl":false,"dim":true}},"packets":[{"from":"t1","to":"j1"},{"from":"t1","to":"j2"},{"from":"j1","to":"s1","delay":1000},{"from":"j2","to":"s2","delay":1000}]},
+   {"caption":"<b>Who teaches Asha?</b> Go the other way: Asha's junction rows lead to Rao and Iyer. One impossible link became two simple one to many links.","set":{"j3":{"dim":false},"j2":{"dim":true}},"packets":[{"from":"s1","to":"j1"},{"from":"s1","to":"j3"},{"from":"j1","to":"t1","delay":1000},{"from":"j3","to":"t2","delay":1000}]}
+  ]}}
+]}
+</script></div>
+
+  <figure class="svg">
+    <svg viewBox="0 0 600 200" role="img" aria-label="Many to many with junction table">
+      <rect x="20" y="40" width="150" height="110" rx="10" style="fill:var(--brand-soft);stroke:var(--brand);stroke-width:2"/>
+      <text x="95" y="65" text-anchor="middle" style="fill:var(--brand-ink);font-weight:700">teachers</text>
+      <text x="40" y="95" style="fill:var(--ink);font-size:13px">teacher_id (PK)</text>
+      <text x="40" y="118" style="fill:var(--ink);font-size:13px">name</text>
+      <rect x="225" y="40" width="150" height="110" rx="10" style="fill:var(--amber-soft);stroke:var(--amber);stroke-width:2"/>
+      <text x="300" y="65" text-anchor="middle" style="fill:var(--amber);font-weight:700">teacher_student</text>
+      <text x="240" y="95" style="fill:var(--ink);font-size:13px">teacher_id (FK)</text>
+      <text x="240" y="118" style="fill:var(--ink);font-size:13px">student_id (FK)</text>
+      <rect x="430" y="40" width="150" height="110" rx="10" style="fill:var(--green-soft);stroke:var(--green);stroke-width:2"/>
+      <text x="505" y="65" text-anchor="middle" style="fill:var(--green);font-weight:700">students</text>
+      <text x="450" y="95" style="fill:var(--ink);font-size:13px">student_id (PK)</text>
+      <text x="450" y="118" style="fill:var(--ink);font-size:13px">name</text>
+      <line x1="170" y1="95" x2="225" y2="95" style="stroke:var(--muted);stroke-width:2"/>
+      <line x1="375" y1="118" x2="430" y2="95" style="stroke:var(--muted);stroke-width:2"/>
+      <text x="197" y="85" text-anchor="middle" style="fill:var(--muted);font-size:12px">1 : N</text>
+      <text x="402" y="90" text-anchor="middle" style="fill:var(--muted);font-size:12px">N : 1</text>
+      <text x="300" y="185" text-anchor="middle" style="fill:var(--muted);font-size:13px">A many to many relationship is really two one to many relationships through a junction table</text>
+    </svg>
+    <figcaption>The junction table turns one impossible relationship into two easy ones.</figcaption>
+  </figure>
+
+  <div class="callout note"><strong>From your notes</strong><p>Your trick for "what tables should be created?" was: take all the <strong>nouns</strong> in the problem statement and make them table names. You also noted that RDBMS helps maintain relationships using foreign keys, structure data, and support transactions (all or nothing).</p></div>
+  <div class="callout tip"><strong>Interview tip</strong><p>The nouns trick is a great starting point, but refine it out loud. "User, Ride, Driver, Payment are nouns, so they become tables. Location is a noun too, but it updates every four seconds, so I'll keep it out of the relational store and put it in Redis." That one sentence shows you understand both modelling and access patterns.</p></div>
+  <pre><code>CREATE TABLE posts (
+  post_id    BIGINT PRIMARY KEY,
+  author_id  BIGINT NOT NULL REFERENCES users(user_id),
+  body       TEXT,
+  created_at TIMESTAMP NOT NULL
+);
+CREATE TABLE comments (
+  comment_id BIGINT PRIMARY KEY,
+  post_id    BIGINT NOT NULL REFERENCES posts(post_id),  /* one post, many comments */
+  body       TEXT
+);</code></pre>
+</section>
+
+<section class="topic" id="acid">
+  <h2>ACID, the promise every transaction makes</h2>
+  <p class="sub">Four guarantees that let banks sleep at night.</p>
+  <p>A <strong>transaction</strong> is a group of operations that should behave like a single unit. The classic example is moving ₹500 from Asha's account to Ravi's account: subtract from one, add to the other. If only half of that happens, money appears or disappears. ACID is the set of guarantees that stops this.</p>
+  <table>
+    <thead><tr><th>Letter</th><th>Plain English</th><th>In the bank transfer</th><th>How databases achieve it</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Atomicity</strong></td><td>All or nothing.</td><td>If the credit to Ravi fails, the debit from Asha is rolled back.</td><td>Undo information and the transaction log.</td></tr>
+      <tr><td><strong>Consistency</strong></td><td>Every transaction moves the database from one valid state to another.</td><td>A balance can never go negative if you declared <code>CHECK (balance &gt;= 0)</code>.</td><td>Constraints, foreign keys, triggers, plus correct application logic.</td></tr>
+      <tr><td><strong>Isolation</strong></td><td>Concurrent transactions do not trip over each other.</td><td>Two transfers out of Asha's account at the same instant cannot both read the old balance.</td><td>Locks and MVCC, tuned by isolation level.</td></tr>
+      <tr><td><strong>Durability</strong></td><td>Once committed, it survives crashes.</td><td>The app says "transfer successful", the server loses power, the transfer is still there after reboot.</td><td>Write ahead log flushed to disk before commit returns, plus replication.</td></tr>
+    </tbody>
+  </table>
+  <pre><code>BEGIN;
+  UPDATE accounts SET balance = balance - 500 WHERE id = 'asha';
+  UPDATE accounts SET balance = balance + 500 WHERE id = 'ravi';
+COMMIT;   /* both happen, or on any error ROLLBACK and neither happens */</code></pre>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title": "Move ₹500 from Asha to Ravi",
+ "hint": "Each button tests one letter of ACID",
+ "width": 640, "height": 310,
+ "intro": "Asha has ₹1000 and Ravi has ₹200, so the bank holds ₹1200 in total. Every scenario must end with that total intact.",
+ "nodes": [
+  {"id":"app","shape":"user","x":60,"y":95,"label":"App"},
+  {"id":"app2","shape":"user","x":60,"y":225,"label":"App 2","hidden":true},
+  {"id":"tx","x":215,"y":150,"label":"Transaction","sub":"idle","w":124},
+  {"id":"asha","x":425,"y":60,"label":"Asha","sub":"₹1000","tone":"blue","w":120},
+  {"id":"ravi","x":425,"y":240,"label":"Ravi","sub":"₹200","tone":"blue","w":120},
+  {"id":"total","shape":"text","x":425,"y":150,"label":"Total ₹1200","tone":"green","w":130},
+  {"id":"wal","shape":"db","x":578,"y":150,"label":"WAL","sub":"on disk","tone":"amber","w":90}
+ ],
+ "edges": [
+  {"from":"app","to":"tx"},{"from":"app2","to":"tx"},
+  {"from":"tx","to":"asha"},{"from":"tx","to":"ravi"},
+  {"from":"tx","to":"wal","curve":-60}
+ ],
+ "scenarios": [
+  {"label":"Atomicity: normal commit","steps":[
+   {"caption":"<code>BEGIN</code>. The first statement debits Asha. The change exists but is not committed yet.","set":{"tx":{"sub":"BEGIN"}},"packets":[{"from":"tx","to":"asha","label":"debit 500"}],"then":{"asha":{"sub":"₹500","badge":"uncommitted"}}},
+   {"caption":"The second statement credits Ravi.","packets":[{"from":"tx","to":"ravi","label":"credit 500"}],"then":{"ravi":{"sub":"₹700","badge":"uncommitted"}}},
+   {"caption":"<code>COMMIT</code>: the commit record is appended to the WAL and fsynced. Both changes become permanent together.","set":{"tx":{"sub":"COMMIT"}},"packets":[{"from":"tx","to":"wal","label":"commit"}],"then":{"asha":{"badge":""},"ravi":{"badge":""},"wal":{"badge":"fsync"}}},
+   {"caption":"Only now does the app hear \"transfer successful\". Total is still ₹1200.","packets":[{"from":"tx","to":"app","label":"OK"}],"then":{"total":{"label":"Total ₹1200 ✓"}}}
+  ]},
+  {"label":"Atomicity: crash midway","steps":[
+   {"caption":"<code>BEGIN</code>, then Asha is debited.","set":{"tx":{"sub":"BEGIN"}},"packets":[{"from":"tx","to":"asha","label":"debit 500"}],"then":{"asha":{"sub":"₹500","badge":"uncommitted"}}},
+   {"caption":"The server crashes before Ravi is credited. Right now ₹500 looks like it vanished.","set":{"tx":{"down":true,"sub":"crashed"},"total":{"label":"Total ₹700 ?!","tone":"red"}}},
+   {"caption":"On restart, recovery finds no commit record for this transaction in the WAL, so it <b>undoes</b> the debit.","set":{"tx":{"down":false,"sub":"recovery"}},"packets":[{"from":"wal","to":"asha","label":"undo"}],"then":{"asha":{"sub":"₹1000","badge":"rolled back"},"total":{"label":"Total ₹1200 ✓","tone":"green"}}},
+   {"caption":"All or nothing: it is as if the transfer never started. The app retries safely.","set":{"tx":{"sub":"idle"}}}
+  ]},
+  {"label":"Consistency: overdraft","steps":[
+   {"caption":"Now Asha tries to send ₹1500, more than she has. The table declares <code>CHECK (balance &gt;= 0)</code>.","set":{"tx":{"sub":"BEGIN"}},"packets":[{"from":"tx","to":"asha","label":"debit 1500","tone":"red"}]},
+   {"caption":"The new balance would be below zero, so the constraint fails and the statement errors.","set":{"asha":{"tone":"red","badge":"CHECK fails"}}},
+   {"caption":"The transaction rolls back and nothing changes. Consistency means every commit moves the data from one valid state to another.","set":{"asha":{"tone":"blue","badge":"","sub":"₹1000"},"tx":{"sub":"ROLLBACK"}},"packets":[{"from":"tx","to":"app","label":"error","tone":"red"}]}
+  ]},
+  {"label":"Isolation: two transfers at once","steps":[
+   {"caption":"Two apps each try to move ₹800 out of Asha's ₹1000 at the same instant.","set":{"app2":{"hidden":false}},"packets":[{"from":"app","to":"tx","label":"T1: 800"},{"from":"app2","to":"tx","label":"T2: 800"}]},
+   {"caption":"T1 locks Asha's row first (<code>FOR UPDATE</code>) and debits it. T2 must <b>wait</b>; it cannot read the old ₹1000.","packets":[{"from":"tx","to":"asha","label":"T1 debit"}],"then":{"asha":{"sub":"₹200","badge":"locked by T1"}}},
+   {"caption":"T1 commits and releases the lock. T2 now reads ₹200, the CHECK fails, and T2 is rejected. Without isolation both would have read ₹1000 and overdrawn the account.","set":{"asha":{"badge":"T2 rejected"}},"packets":[{"from":"tx","to":"app2","label":"rejected","tone":"red"}]}
+  ]},
+  {"label":"Durability: power cut after commit","steps":[
+   {"caption":"Debit and credit happen, then the commit record is fsynced to the WAL and the app is told OK.","seq":true,"packets":[{"from":"tx","to":"asha","label":"debit"},{"from":"tx","to":"ravi","label":"credit"},{"from":"tx","to":"wal","label":"commit"},{"from":"tx","to":"app","label":"OK"}],"then":{"asha":{"sub":"₹500"},"ravi":{"sub":"₹700"},"wal":{"badge":"fsync"}}},
+   {"caption":"One millisecond later the power fails. The modified pages were only in RAM and are lost.","set":{"tx":{"down":true},"asha":{"down":true,"sub":"RAM lost"},"ravi":{"down":true,"sub":"RAM lost"}}},
+   {"caption":"On restart the database <b>replays the WAL</b>: it finds the commit record and redoes both changes. Nothing that was acknowledged is ever lost.","set":{"tx":{"down":false,"sub":"recovery"},"asha":{"down":false,"sub":"?"},"ravi":{"down":false,"sub":"?"}},"packets":[{"from":"wal","to":"asha","label":"redo"},{"from":"wal","to":"ravi","label":"redo"}],"then":{"asha":{"sub":"₹500"},"ravi":{"sub":"₹700"},"total":{"label":"Total ₹1200 ✓"}}}
+  ]}
+ ]
+}
+</script></div>
+  <div class="callout warn"><strong>Common mistake</strong><p>The C in ACID is <em>not</em> the C in CAP. ACID consistency means "constraints and invariants hold". CAP consistency means "every read sees the latest write across replicas" (linearizability). Interviewers love asking about this difference.</p></div>
+  <div class="callout info"><strong>Real world</strong><p>Your notes mention IRCTC, banking apps and BookMyShow as systems that prefer consistency. Those are precisely the workloads where you want ACID transactions: payments, seat booking, inventory, ledgers.</p></div>
+</section>
+
+<section class="topic" id="normalization">
+  <h2>Normalization, and when to break the rules</h2>
+  <p class="sub">Store each fact exactly once, then decide whether reads justify copying it.</p>
+  <p>Normalization is the process of splitting tables so each piece of information lives in exactly one place. It kills update anomalies. Your notes put it beautifully: <em>each table should represent a single entity</em>.</p>
+
+  <h3>A tiny worked example</h3>
+  <p>Start with one messy table for an online store:</p>
+  <table>
+    <thead><tr><th>order_id</th><th>customer_id</th><th>customer_city</th><th>products</th></tr></thead>
+    <tbody><tr><td>101</td><td>7</td><td>Pune</td><td>Pen (₹10), Book (₹250)</td></tr></tbody>
+  </table>
+  <div class="grid2">
+    <div class="card"><h4>1NF · atomic values</h4><p>No lists inside a cell. Split products so each row holds one product: <code>(order_id, product_id, product_name, price, qty)</code>.</p></div>
+    <div class="card"><h4>2NF · no partial dependency</h4><p>With key <code>(order_id, product_id)</code>, product_name depends only on product_id, half the key. Move it into a <code>products</code> table.</p></div>
+    <div class="card"><h4>3NF · no transitive dependency</h4><p>customer_city depends on customer_id, which depends on order_id. Move city into a <code>customers</code> table.</p></div>
+    <div class="card"><h4>BCNF · every determinant is a key</h4><p>A stricter 3NF. If an instructor always determines the course they teach, but the table key is (student, course), the instructor to course rule must move to its own table.</p></div>
+  </div>
+  <p>Result: <code>customers</code>, <code>orders</code>, <code>products</code>, <code>order_items</code>. Change a customer's city once and every order reflects it. Your notes also list 4NF, which deals with multiple independent multi valued facts; you will almost never need to go past 3NF or BCNF in an interview.</p>
+
+  <div class="viz" data-viz="normstep"><script type="application/json">
+{
+ "title": "Normalize the store, one step at a time",
+ "hint": "Step through, then move customer 7",
+ "from": "Pune", "to": "Mumbai",
+ "stages": [
+  {"label":"Unnormalized","caption":"One cell holds a <b>list</b> of products, so you cannot index, filter or sum prices. Customer 7's city is copied onto every one of their orders.",
+   "tables":[{"name":"orders","key":["order_id"],"cols":["order_id","customer_id","customer_city","products"],"rows":[["101","7","Pune","Pen ₹10, Book ₹250"],["102","7","Pune","Pencil ₹5"],["103","8","Delhi","Pen ₹10"]]}]},
+  {"label":"1NF","caption":"<b>1NF:</b> one value per cell, one product per row, key <code>(order_id, product_id)</code>. Cleaner, but Pune is now copied <b>three</b> times and \"Pen ₹10\" twice.",
+   "tables":[{"name":"order_lines","key":["order_id","product_id"],"cols":["order_id","product_id","customer_id","customer_city","product_name","price"],"rows":[["101","P1","7","Pune","Pen","10"],["101","P2","7","Pune","Book","250"],["102","P3","7","Pune","Pencil","5"],["103","P1","8","Delhi","Pen","10"]]}]},
+  {"label":"2NF","caption":"<b>2NF:</b> product_name and price depend only on product_id, half of the key, so they move to <code>products</code>. Order level facts move to <code>orders</code>. Pune still repeats once per order.",
+   "tables":[
+    {"name":"order_items","key":["order_id","product_id"],"cols":["order_id","product_id","qty"],"rows":[["101","P1","1"],["101","P2","1"],["102","P3","2"],["103","P1","1"]]},
+    {"name":"products","key":["product_id"],"cols":["product_id","name","price"],"rows":[["P1","Pen","10"],["P2","Book","250"],["P3","Pencil","5"]]},
+    {"name":"orders","key":["order_id"],"cols":["order_id","customer_id","customer_city"],"rows":[["101","7","Pune"],["102","7","Pune"],["103","8","Delhi"]]}]},
+  {"label":"3NF","caption":"<b>3NF:</b> city depends on customer_id, not on the order (a transitive dependency), so it moves to <code>customers</code>. Every fact now lives in exactly <b>one</b> place.",
+   "tables":[
+    {"name":"order_items","key":["order_id","product_id"],"cols":["order_id","product_id","qty"],"rows":[["101","P1","1"],["101","P2","1"],["102","P3","2"],["103","P1","1"]]},
+    {"name":"products","key":["product_id"],"cols":["product_id","name","price"],"rows":[["P1","Pen","10"],["P2","Book","250"],["P3","Pencil","5"]]},
+    {"name":"orders","key":["order_id"],"cols":["order_id","customer_id"],"rows":[["101","7"],["102","7"],["103","8"]]},
+    {"name":"customers","key":["customer_id"],"cols":["customer_id","city"],"rows":[["7","Pune"],["8","Delhi"]]}]}
+ ]
+}
+</script></div>
+
+  <h3>Denormalization: copying on purpose</h3>
+  <p>Normalization makes writes clean, but reads need JOINs. At scale, joins get expensive, especially across machines. So we sometimes <strong>denormalize</strong>: store a copy of data where it is read. A news feed row might hold the author's name and avatar URL directly instead of joining to <code>users</code> every time.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title": "Read a feed: join or copy?",
+ "hint": "Compare the read and the write",
+ "width": 640, "height": 290,
+ "intro": "The feed shows each post with its author's name. Compare the normalized and denormalized designs for both reads and writes.",
+ "nodes": [
+  {"id":"app","shape":"user","x":60,"y":130,"label":"Feed page"},
+  {"id":"feed","shape":"db","x":290,"y":80,"label":"feed_items","sub":"post_id, author_id","w":150,"h":64},
+  {"id":"users","shape":"db","x":290,"y":215,"label":"users","sub":"name: Preksha","w":150,"h":64,"tone":"green"},
+  {"id":"f1","x":520,"y":50,"label":"feed row 1","sub":"name copy","tone":"amber","w":120,"hidden":true},
+  {"id":"f2","x":520,"y":135,"label":"feed row 2","sub":"name copy","tone":"amber","w":120,"hidden":true},
+  {"id":"f3","x":520,"y":220,"label":"feed row 3","sub":"name copy","tone":"amber","w":120,"hidden":true}
+ ],
+ "edges": [{"from":"app","to":"feed"},{"from":"feed","to":"users","label":"JOIN"},{"from":"app","to":"users","hidden":true}],
+ "scenarios": [
+  {"label":"Normalized read","steps":[
+   {"caption":"Load 50 feed items. Each row only holds <code>author_id</code>.","packets":[{"from":"app","to":"feed","label":"SELECT"}]},
+   {"caption":"To show names the database must <b>join</b> to users for every item. Cheap on one machine, expensive once users lives on other shards.","packets":[{"from":"feed","to":"users","label":"JOIN","count":3,"gap":250}],"then":{"users":{"badge":"50 lookups"}}},
+   {"caption":"Result returned after the join.","packets":[{"from":"feed","to":"app","label":"rows"}]}
+  ]},
+  {"label":"Denormalized read","steps":[
+   {"caption":"Each feed row already stores <code>author_name</code> and <code>avatar_url</code>.","set":{"feed":{"sub":"post_id, author_name"},"users":{"dim":true}}},
+   {"caption":"One lookup, no join. This is why read heavy feeds and NoSQL designs copy data on purpose.","packets":[{"from":"app","to":"feed","label":"SELECT"},{"from":"feed","to":"app","label":"rows","delay":1100}],"then":{"feed":{"badge":"1 lookup","hl":true}}}
+  ]},
+  {"label":"Author renames herself","steps":[
+   {"caption":"Normalized world: one <code>UPDATE users</code> and every page shows the new name instantly.","edgeSet":{"app>users":{"hidden":false}},"packets":[{"from":"app","to":"users","label":"UPDATE"}],"then":{"users":{"sub":"name: Preksha S","badge":"1 write"}}},
+   {"caption":"Denormalized world: the name was copied into thousands of feed rows, and <b>every copy</b> must be rewritten, usually by a background job.","set":{"f1":{"hidden":false},"f2":{"hidden":false},"f3":{"hidden":false}},"packets":[{"from":"users","to":"f1","label":"fix"},{"from":"users","to":"f2","label":"fix","delay":300},{"from":"users","to":"f3","label":"fix","delay":600}],"then":{"f1":{"sub":"updated"},"f2":{"sub":"updated"},"f3":{"sub":"still old","tone":"red","badge":"stale"}}},
+   {"caption":"Until the job finishes, some rows show the old name. That staleness is the price of fast reads, which is fine for names and not fine for balances.","set":{"f3":{"sub":"updated","tone":"amber","badge":""}}}
+  ]}
+ ]
+}
+</script></div>
+  <table>
+    <thead><tr><th></th><th>Normalized</th><th>Denormalized</th></tr></thead>
+    <tbody>
+      <tr><td>Writes</td><td>Simple, one place to update</td><td>Must update every copy (or accept staleness)</td></tr>
+      <tr><td>Reads</td><td>Need joins</td><td>One lookup, very fast</td></tr>
+      <tr><td>Storage</td><td>Minimal</td><td>Duplicated data</td></tr>
+      <tr><td>Best for</td><td>OLTP, money, inventory</td><td>Read heavy feeds, analytics, NoSQL</td></tr>
+    </tbody>
+  </table>
+  <div class="callout tip"><strong>Interview tip</strong><p>Say it like this: "I'll keep the source of truth normalized in SQL, and build a denormalized read model (a cache, a search index, or a precomputed feed table) for the hot read path." That is the CQRS idea in one sentence and it scores very well.</p></div>
+</section>
+
+<section class="topic" id="isolation">
+  <h2>Isolation levels and MVCC</h2>
+  <p class="sub">How "isolated" do concurrent transactions really need to be?</p>
+  <p>Perfect isolation (every transaction behaves as if it ran alone) is expensive, so databases offer weaker levels that allow some anomalies in exchange for speed. First, the three anomalies:</p>
+  <div class="grid2">
+    <div class="card"><h4>Dirty read</h4><p>You read data another transaction wrote but has not committed. It rolls back, and you acted on data that never existed.</p></div>
+    <div class="card"><h4>Non repeatable read</h4><p>You read a row twice in one transaction and get different values, because someone committed an update in between.</p></div>
+    <div class="card"><h4>Phantom read</h4><p>You run the same range query twice and new rows appear, because someone inserted rows matching your condition.</p></div>
+  </div>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Dirty read","text":"Happens at read uncommitted. Read committed and above prevent it.","viz":"sequence","opts":{
+  "title":"Dirty read: acting on data that never existed",
+  "actors":[{"id":"t1","label":"T1 (reader)","tone":"blue"},{"id":"db","label":"Database","tone":"amber"},{"id":"t2","label":"T2 (writer)","tone":"green"}],
+  "messages":[
+   {"from":"t2","to":"db","label":"UPDATE price = 900 (no commit)","tone":"green","note":"T2 changes a ticket price from 500 to 900 but has <b>not committed</b> yet."},
+   {"from":"t1","to":"db","label":"SELECT price","tone":"blue","note":"T1 reads the price while T2 is still in flight."},
+   {"from":"db","to":"t1","label":"900 (uncommitted!)","dashed":true,"tone":"red","note":"Under read uncommitted, T1 sees T2's unfinished change."},
+   {"from":"t2","to":"db","label":"ROLLBACK","tone":"green","note":"T2 hits an error and rolls back. The price was always 500."},
+   {"from":"t1","to":"t1","label":"charged 900 for a 500 ticket","tone":"red","note":"T1 acted on a value that never officially existed. At <b>read committed</b> T1 would simply have read 500."}
+  ]}},
+ {"label":"Non repeatable read","text":"Possible at read committed. Repeatable read (a snapshot per transaction) prevents it.","viz":"sequence","opts":{
+  "title":"Non repeatable read: same row, two answers",
+  "actors":[{"id":"t1","label":"T1 (report)","tone":"blue"},{"id":"db","label":"Database","tone":"amber"},{"id":"t2","label":"T2 (transfer)","tone":"green"}],
+  "messages":[
+   {"from":"t1","to":"db","label":"SELECT balance WHERE id = asha","tone":"blue","note":"T1 starts a report and reads Asha's balance."},
+   {"from":"db","to":"t1","label":"1000","dashed":true,"tone":"blue","note":"It gets 1000."},
+   {"from":"t2","to":"db","label":"UPDATE balance = 500; COMMIT","tone":"green","note":"Meanwhile T2 commits a transfer out of Asha's account."},
+   {"from":"t1","to":"db","label":"SELECT balance WHERE id = asha","tone":"blue","note":"T1 reads the same row again, inside the same transaction."},
+   {"from":"db","to":"t1","label":"500 (changed!)","dashed":true,"tone":"red","note":"Different answer within one transaction, so the report's totals no longer add up. Under <b>repeatable read</b> T1 keeps seeing 1000 from its snapshot."}
+  ]}},
+ {"label":"Phantom read","text":"Possible at repeatable read in the SQL standard. Serializable prevents it.","viz":"sequence","opts":{
+  "title":"Phantom read: new rows appear in a range",
+  "actors":[{"id":"t1","label":"T1 (counter)","tone":"blue"},{"id":"db","label":"Database","tone":"amber"},{"id":"t2","label":"T2 (signup)","tone":"green"}],
+  "messages":[
+   {"from":"t1","to":"db","label":"COUNT(*) WHERE city = Pune","tone":"blue","note":"T1 counts users in Pune to decide whether a city quota is full."},
+   {"from":"db","to":"t1","label":"3","dashed":true,"tone":"blue","note":"Three rows match."},
+   {"from":"t2","to":"db","label":"INSERT user (city Pune); COMMIT","tone":"green","note":"T2 inserts a brand new Pune user and commits. No existing row changed."},
+   {"from":"t1","to":"db","label":"COUNT(*) WHERE city = Pune","tone":"blue","note":"T1 runs the identical range query again."},
+   {"from":"db","to":"t1","label":"4 (a phantom row)","dashed":true,"tone":"red","note":"A row appeared out of nowhere. Locking existing rows cannot stop this; <b>serializable</b> (or predicate and gap locks) can."}
+  ]}}
+]}
+</script></div>
+  <table>
+    <thead><tr><th>Isolation level</th><th>Dirty read</th><th>Non repeatable read</th><th>Phantom read</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>Read uncommitted</td><td>Possible</td><td>Possible</td><td>Possible</td><td>Almost never used.</td></tr>
+      <tr><td>Read committed</td><td>Prevented</td><td>Possible</td><td>Possible</td><td>Default in PostgreSQL, Oracle, SQL Server.</td></tr>
+      <tr><td>Repeatable read</td><td>Prevented</td><td>Prevented</td><td>Possible in the SQL standard</td><td>Default in MySQL InnoDB, which also blocks most phantoms with gap locks.</td></tr>
+      <tr><td>Serializable</td><td>Prevented</td><td>Prevented</td><td>Prevented</td><td>Safest, slowest, may abort transactions you must retry.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>MVCC: readers never block writers</h3>
+  <p>Multi Version Concurrency Control is how PostgreSQL, MySQL InnoDB and Oracle avoid locking everything. Instead of overwriting a row, an update creates a new <em>version</em>. Each transaction reads a consistent <strong>snapshot</strong>: the versions that were committed when it started. Readers see the old version while a writer prepares the new one, so nobody waits. Old versions are cleaned up later (VACUUM in Postgres, purge in InnoDB).</p>
+
+  <h3>Pessimistic vs optimistic locking</h3>
+  <p><strong>Pessimistic</strong>: lock the row before you change it (<code>SELECT ... FOR UPDATE</code>). Great when conflicts are common, like the last seat on a flight. <strong>Optimistic</strong>: read a version number, and when writing say "update only if version is still 5". If someone else changed it, retry. Great when conflicts are rare, like editing a profile.</p>
+  <pre><code>UPDATE seats SET status = 'BOOKED', version = version + 1
+WHERE seat_id = 'A12' AND status = 'FREE' AND version = 5;
+/* 0 rows updated means someone beat you to it */</code></pre>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"MVCC snapshot","text":"An update writes a new version; readers keep using the version from their snapshot, so neither side waits.","viz":"sequence","opts":{
+  "title":"MVCC: readers never block writers",
+  "actors":[{"id":"t1","label":"T1 (reader)","tone":"blue"},{"id":"db","label":"Row versions","tone":"amber"},{"id":"t2","label":"T2 (writer)","tone":"green"}],
+  "messages":[
+   {"from":"t1","to":"db","label":"BEGIN (snapshot sees v1)","tone":"blue","note":"T1 starts. Its snapshot includes every version committed so far: price v1 = 500."},
+   {"from":"t2","to":"db","label":"UPDATE price = 900","tone":"green","note":"T2 does not overwrite v1. It creates a new version <b>v2 = 900</b> alongside it."},
+   {"from":"t1","to":"db","label":"SELECT price","tone":"blue","note":"T1 reads while T2 is still working. No lock wait."},
+   {"from":"db","to":"t1","label":"500 (v1)","dashed":true,"tone":"blue","note":"T1 gets v1 from its snapshot. The reader did not block the writer and the writer did not block the reader."},
+   {"from":"t2","to":"db","label":"COMMIT (v2 visible to new txns)","tone":"green","note":"T2 commits. Transactions that start from now on will see v2."},
+   {"from":"db","to":"db","label":"VACUUM / purge removes v1 later","tone":"amber","note":"Once no snapshot needs v1, background cleanup (VACUUM in Postgres, purge in InnoDB) reclaims it."}
+  ]}},
+ {"label":"Pessimistic lock","text":"Lock first, then change. Best when conflicts are frequent, like the last seat.","viz":"sequence","opts":{
+  "title":"SELECT ... FOR UPDATE on seat A12",
+  "actors":[{"id":"u1","label":"Asha","tone":"blue"},{"id":"db","label":"seats table","tone":"amber"},{"id":"u2","label":"Ravi","tone":"green"}],
+  "messages":[
+   {"from":"u1","to":"db","label":"SELECT A12 FOR UPDATE","tone":"blue","note":"Asha's transaction locks the row for seat A12."},
+   {"from":"u2","to":"db","label":"SELECT A12 FOR UPDATE","tone":"green","note":"Ravi asks for the same lock a moment later."},
+   {"from":"db","to":"u2","label":"wait (row locked)","dashed":true,"tone":"amber","note":"Ravi's transaction <b>blocks</b> until Asha finishes."},
+   {"from":"u1","to":"db","label":"UPDATE status = BOOKED; COMMIT","tone":"blue","note":"Asha books the seat and commits, releasing the lock."},
+   {"from":"db","to":"u2","label":"row: status BOOKED","dashed":true,"tone":"red","note":"Ravi finally reads the row and sees it is taken. No double booking, at the cost of waiting."}
+  ]}},
+ {"label":"Optimistic lock","text":"No lock; check a version number at write time and retry if it moved. Best when conflicts are rare.","viz":"sequence","opts":{
+  "title":"Version check on seat A12",
+  "actors":[{"id":"u1","label":"Asha","tone":"blue"},{"id":"db","label":"seats table","tone":"amber"},{"id":"u2","label":"Ravi","tone":"green"}],
+  "messages":[
+   {"from":"u1","to":"db","label":"read A12: FREE, version 5","tone":"blue","note":"Both users read the seat without locking. Both see version 5."},
+   {"from":"u2","to":"db","label":"read A12: FREE, version 5","tone":"green","note":"Nobody waits during the read."},
+   {"from":"u2","to":"db","label":"UPDATE ... WHERE version = 5","tone":"green","note":"Ravi writes first. The condition matches, so 1 row updates and version becomes 6."},
+   {"from":"db","to":"u2","label":"1 row updated","dashed":true,"tone":"green","note":"Ravi has the seat."},
+   {"from":"u1","to":"db","label":"UPDATE ... WHERE version = 5","tone":"blue","note":"Asha's write still expects version 5."},
+   {"from":"db","to":"u1","label":"0 rows updated: retry","dashed":true,"tone":"red","note":"The version moved, so the update touches nothing. Asha's app re-reads and shows the seat as taken."}
+  ]}}
+]}
+</script></div>
+  <div class="callout tip"><strong>Interview tip</strong><p>For "two users try to book the same seat in BookMyShow", mention either a row lock with <code>FOR UPDATE</code>, an optimistic version check, or a conditional update like above. Then add a short hold (a reservation that expires in 10 minutes) so people are not blocked forever while paying.</p></div>
+</section>
+
+<section class="topic" id="rdbms-limits">
+  <h2>Where relational databases struggle</h2>
+  <p class="sub">The honest list of reasons NoSQL exists.</p>
+  <div class="callout note"><strong>From your notes</strong><p>You captured three challenges: RDBMS uses tables with structured data where the number of columns is fixed, so it cannot be used when you have a dynamic schema; JOIN queries across multiple tables are expensive and time consuming, and network I/O is very slow, so it is difficult to scale RDBMS; and it cannot be used for unstructured data or a database where the schema changes frequently.</p></div>
+  <p>Let me sharpen these, because interviewers will push back on overly strong claims:</p>
+  <ul>
+    <li><strong>Rigid schema.</strong> True in spirit, but modern Postgres has JSONB columns and online schema changes. The real pain is migrating billions of rows, not adding a column to a small table.</li>
+    <li><strong>Horizontal scaling is hard, not impossible.</strong> A single relational node scales vertically very well (tens of thousands of transactions per second). Spreading one database across many machines breaks joins and multi row transactions, because those now need network hops and coordination. That is why sharding SQL is painful. Tools like Vitess, Citus, CockroachDB, Spanner and YugabyteDB exist precisely to solve this.</li>
+    <li><strong>Unstructured or wildly varying data</strong> (product catalogs with different attributes per category, event payloads, social graph edges) fits awkwardly into fixed columns.</li>
+    <li><strong>Very high write throughput</strong> (millions of writes per second for location pings or IoT sensors) can outrun a B tree based single leader database.</li>
+  </ul>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title": "Why spreading SQL across machines hurts",
+ "hint": "Compare one node with shards",
+ "width": 640, "height": 300,
+ "intro": "Same query, same transaction, two physical layouts. Watch what changes when the tables live on different machines.",
+ "nodes": [
+  {"id":"app","shape":"user","x":60,"y":150,"label":"App"},
+  {"id":"one","shape":"db","x":330,"y":150,"label":"Postgres","sub":"users + orders","w":150,"h":70},
+  {"id":"rt","x":215,"y":150,"label":"Router","sub":"or coordinator","hidden":true},
+  {"id":"s1","shape":"db","x":470,"y":55,"label":"Shard A","sub":"users","w":120,"hidden":true,"tone":"amber"},
+  {"id":"s2","shape":"db","x":470,"y":150,"label":"Shard B","sub":"orders","w":120,"hidden":true,"tone":"amber"},
+  {"id":"s3","shape":"db","x":470,"y":245,"label":"Shard C","sub":"orders","w":120,"hidden":true,"tone":"amber"}
+ ],
+ "edges": [
+  {"from":"app","to":"one"},{"from":"app","to":"rt"},
+  {"from":"rt","to":"s1"},{"from":"rt","to":"s2"},{"from":"rt","to":"s3"}
+ ],
+ "scenarios": [
+  {"label":"Join on one node","steps":[
+   {"caption":"<code>SELECT ... FROM users JOIN orders</code> goes to a single machine.","packets":[{"from":"app","to":"one","label":"JOIN"}]},
+   {"caption":"Both tables sit in the same buffer pool, so the join runs in memory with no network hops. One round trip, a couple of milliseconds.","set":{"one":{"hl":true,"badge":"local join"}},"packets":[{"from":"one","to":"app","label":"rows"}]}
+  ]},
+  {"label":"Same join, sharded","steps":[
+   {"caption":"Now users and orders are split across three machines. A router receives the query.","set":{"one":{"hidden":true},"rt":{"hidden":false},"s1":{"hidden":false},"s2":{"hidden":false},"s3":{"hidden":false}},"packets":[{"from":"app","to":"rt","label":"JOIN"}]},
+   {"caption":"It must fetch from <b>every</b> shard over the network (scatter).","packets":[{"from":"rt","to":"s1","label":"fetch"},{"from":"rt","to":"s2","label":"fetch"},{"from":"rt","to":"s3","label":"fetch"}]},
+   {"caption":"Then gather and join in the router. Latency is set by the <b>slowest</b> shard, and every hop adds milliseconds.","set":{"s3":{"badge":"slow"}},"packets":[{"from":"s1","to":"rt","label":"rows"},{"from":"s2","to":"rt","label":"rows"},{"from":"s3","to":"rt","label":"rows","dur":1800}],"then":{"rt":{"badge":"merge + join","hl":true}}}
+  ]},
+  {"label":"Transaction across shards","steps":[
+   {"caption":"A transfer debits an account on shard A and credits one on shard C. A single node commit is no longer enough.","set":{"one":{"hidden":true},"rt":{"hidden":false,"label":"Coordinator","sub":"two phase commit"},"s1":{"hidden":false},"s2":{"hidden":false,"dim":true},"s3":{"hidden":false}},"packets":[{"from":"app","to":"rt","label":"transfer"}]},
+   {"caption":"Phase 1: the coordinator asks both shards to <b>prepare</b>, and each must hold locks while it waits.","packets":[{"from":"rt","to":"s1","label":"prepare"},{"from":"rt","to":"s3","label":"prepare"}],"then":{"s1":{"badge":"locked"},"s3":{"badge":"locked"}}},
+   {"caption":"If shard C stops answering, shard A is stuck holding locks. This coordination is why cross shard transactions are slow and fragile (two phase commit and sagas are in Phase 7).","set":{"s3":{"down":true}},"packets":[{"from":"s3","to":"rt","label":"yes?","lost":true}]}
+  ]},
+  {"label":"Write flood on one leader","steps":[
+   {"caption":"Millions of location pings per second all go to the single primary.","packets":[{"from":"app","to":"one","label":"INSERT","count":10,"gap":120,"dur":700}]},
+   {"caption":"Every insert updates B tree pages and indexes on one machine. CPU and disk saturate: this is when teams shard or move the workload to an LSM based store.","set":{"one":{"tone":"red","badge":"CPU 100%","hl":true}}}
+  ]}
+ ]
+}
+</script></div>
+  <div class="callout warn"><strong>Common mistake</strong><p>Saying "SQL doesn't scale, so I'll use NoSQL" is a red flag. Instagram, Shopify and Stripe run huge workloads on sharded relational databases. Pick based on data shape, access pattern and consistency needs, not on a slogan.</p></div>
+</section>
+
+<section class="topic" id="nosql-base">
+  <h2>NoSQL and the BASE philosophy</h2>
+  <p class="sub">Not only SQL: a family of databases built for distribution from day one.</p>
+  <p>NoSQL stands for "Not only SQL". As your notes say, these databases are not meant to replace SQL databases; they complement them. A typical large system uses both: Postgres for orders and payments, Cassandra for messages, Redis for caching, Elasticsearch for search.</p>
+  <h3>BASE vs ACID</h3>
+  <table>
+    <thead><tr><th>BASE</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Basically Available</strong></td><td>The system keeps answering even when some nodes fail, possibly with slightly stale data.</td></tr>
+      <tr><td><strong>Soft state</strong></td><td>The state can change on its own over time, without new input, as replicas sync with each other.</td></tr>
+      <tr><td><strong>Eventually consistent</strong></td><td>If writes stop, all replicas converge to the same value after some small Δt.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title": "BASE in action on three replicas",
+ "hint": "Try each scenario",
+ "width": 640, "height": 300,
+ "intro": "Three replicas hold a user's status. Watch the soft state window where replicas disagree, and how the system stays available.",
+ "nodes": [
+  {"id":"w","shape":"user","x":60,"y":70,"label":"Writer"},
+  {"id":"r","shape":"user","x":60,"y":215,"label":"Reader"},
+  {"id":"n1","x":300,"y":60,"label":"Node 1","sub":"status: v1","tone":"amber"},
+  {"id":"n2","x":510,"y":150,"label":"Node 2","sub":"status: v1","tone":"amber"},
+  {"id":"n3","x":300,"y":240,"label":"Node 3","sub":"status: v1","tone":"amber"}
+ ],
+ "edges": [
+  {"from":"w","to":"n1"},{"from":"r","to":"n3"},{"from":"r","to":"n1","hidden":true,"dashed":true},
+  {"from":"n1","to":"n2","dashed":true},{"from":"n1","to":"n3","dashed":true},{"from":"n2","to":"n3","dashed":true,"arrow":false}
+ ],
+ "scenarios": [
+  {"label":"Eventual consistency","steps":[
+   {"caption":"The writer posts a new status. Node 1 accepts it immediately and acknowledges.","packets":[{"from":"w","to":"n1","label":"v2"}],"then":{"n1":{"sub":"status: v2","hl":true}}},
+   {"caption":"A reader hits node 3 a few milliseconds later. Node 3 has not heard about v2 yet, so it returns <b>v1</b>. That window is the soft state.","packets":[{"from":"n3","to":"r","label":"v1"}],"then":{"n3":{"badge":"stale"},"r":{"badge":"saw v1"}}},
+   {"caption":"In the background node 1 forwards the write to the other replicas.","set":{"n1":{"hl":false}},"packets":[{"from":"n1","to":"n2","label":"v2"},{"from":"n1","to":"n3","label":"v2","dur":1500}],"then":{"n2":{"sub":"status: v2"},"n3":{"sub":"status: v2","badge":""}}},
+   {"caption":"After Δt every replica agrees. The reader refreshes and sees v2. <b>Eventually</b> consistent.","set":{"r":{"badge":""}},"packets":[{"from":"n3","to":"r","label":"v2"}],"then":{"r":{"badge":"saw v2"}}}
+  ]},
+  {"label":"A node fails","steps":[
+   {"caption":"Node 2 crashes.","set":{"n2":{"down":true}}},
+   {"caption":"Writes and reads keep working on the surviving nodes. That is <b>basically available</b>: answers may be slightly stale, but the service never stops.","packets":[{"from":"w","to":"n1","label":"v2"},{"from":"n3","to":"r","label":"v1","delay":400},{"from":"n1","to":"n3","label":"v2","delay":1100}],"then":{"n1":{"sub":"status: v2"},"n3":{"sub":"status: v2"}}},
+   {"caption":"Node 2 comes back and catches up from its peers (hinted handoff or anti entropy).","set":{"n2":{"down":false,"badge":"catching up"}},"packets":[{"from":"n1","to":"n2","label":"v2"}],"then":{"n2":{"sub":"status: v2","badge":""}}}
+  ]},
+  {"label":"Ask for a strong read","steps":[
+   {"caption":"A write lands on node 1 only so far.","packets":[{"from":"w","to":"n1","label":"v2"}],"then":{"n1":{"sub":"status: v2"}}},
+   {"caption":"This reader asks for a <b>quorum</b> read: query two nodes and keep the newest version. Cassandra, DynamoDB and MongoDB all offer a knob like this.","edgeSet":{"r>n1":{"hidden":false}},"packets":[{"from":"n3","to":"r","label":"v1"},{"from":"n1","to":"r","label":"v2"}]},
+   {"caption":"The reader returns v2, paying a little extra latency for a consistent answer. NoSQL is not automatically eventual; it is tunable.","set":{"r":{"badge":"newest: v2"}}}
+  ]}
+ ]
+}
+</script></div>
+  <div class="callout note"><strong>From your notes</strong><p>You contrasted <strong>hard state</strong> and <strong>soft state</strong> nicely: in an RDBMS, when a SQL query runs, the state of the database changes right there (hard state). In NoSQL, which is already distributed, multiple machines get updated when one machine's data is updated (soft state), so these systems are eventually consistent. You also noted that NoSQL databases follow horizontal scaling and are "natively scalable", built to be distributed systems, and that they propagate denormalized data where a single table holds all the information.</p></div>
+  <div class="callout fix"><strong>Correction to your notes</strong><p>Your notes say "NoSQL databases store data in the form of key value pairs, so they are called key value databases". Key value is just <em>one</em> NoSQL family. The full family includes key value, document, wide column, graph, time series and search stores. Also, "NoSQL means eventual consistency" is a generalization: MongoDB, DynamoDB and Cassandra all let you ask for strongly consistent reads when you need them.</p></div>
+  <figure class="svg">
+    <svg viewBox="0 0 620 170" role="img" aria-label="NoSQL families">
+      <g style="font-size:13px">
+        <rect x="10" y="20" width="185" height="60" rx="10" style="fill:var(--brand-soft);stroke:var(--brand)"/>
+        <text x="102" y="45" text-anchor="middle" style="fill:var(--brand-ink);font-weight:700">Key value</text>
+        <text x="102" y="65" text-anchor="middle" style="fill:var(--ink)">Redis, DynamoDB</text>
+        <rect x="217" y="20" width="185" height="60" rx="10" style="fill:var(--green-soft);stroke:var(--green)"/>
+        <text x="310" y="45" text-anchor="middle" style="fill:var(--green);font-weight:700">Document</text>
+        <text x="310" y="65" text-anchor="middle" style="fill:var(--ink)">MongoDB, Couchbase</text>
+        <rect x="424" y="20" width="185" height="60" rx="10" style="fill:var(--amber-soft);stroke:var(--amber)"/>
+        <text x="516" y="45" text-anchor="middle" style="fill:var(--amber);font-weight:700">Wide column</text>
+        <text x="516" y="65" text-anchor="middle" style="fill:var(--ink)">Cassandra, HBase</text>
+        <rect x="10" y="95" width="185" height="60" rx="10" style="fill:var(--blue-soft);stroke:var(--blue)"/>
+        <text x="102" y="120" text-anchor="middle" style="fill:var(--blue);font-weight:700">Graph</text>
+        <text x="102" y="140" text-anchor="middle" style="fill:var(--ink)">Neo4j, Neptune</text>
+        <rect x="217" y="95" width="185" height="60" rx="10" style="fill:var(--red-soft);stroke:var(--red)"/>
+        <text x="310" y="120" text-anchor="middle" style="fill:var(--red);font-weight:700">Time series</text>
+        <text x="310" y="140" text-anchor="middle" style="fill:var(--ink)">InfluxDB, TimescaleDB</text>
+        <rect x="424" y="95" width="185" height="60" rx="10" style="fill:var(--code);stroke:var(--muted)"/>
+        <text x="516" y="120" text-anchor="middle" style="fill:var(--ink);font-weight:700">Search</text>
+        <text x="516" y="140" text-anchor="middle" style="fill:var(--ink)">Elasticsearch, OpenSearch</text>
+      </g>
+    </svg>
+    <figcaption>The six NoSQL families you should be able to name and justify.</figcaption>
+  </figure>
+</section>
+
+<section class="topic" id="key-value">
+  <h2>Key value stores</h2>
+  <p class="sub">The giant dictionary: give me a key, I give you a value, very fast.</p>
+  <p>A key value store is a distributed hash map. The key is usually a string, and the value can be anything: a string, a number, a JSON blob, a list. Your notes describe it exactly that way, using tuples, maps and dictionaries.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title": "A distributed hash map at work",
+ "hint": "Pick an operation",
+ "width": 640, "height": 300,
+ "intro": "The key is hashed to choose a partition. Try a lookup by key, then try asking a question the key cannot answer.",
+ "nodes": [
+  {"id":"app","shape":"user","x":60,"y":150,"label":"App"},
+  {"id":"h","x":215,"y":150,"label":"hash(key)","sub":"picks a partition","w":130,"tone":"ink"},
+  {"id":"p1","shape":"db","x":470,"y":55,"label":"Partition 1","sub":"cart:7, sess:91","w":170,"tone":"green"},
+  {"id":"p2","shape":"db","x":470,"y":150,"label":"Partition 2","sub":"user:42, user:8","w":170,"tone":"green"},
+  {"id":"p3","shape":"db","x":470,"y":245,"label":"Partition 3","sub":"rate:ip9, chat#42","w":170,"tone":"green"}
+ ],
+ "edges": [{"from":"app","to":"h"},{"from":"h","to":"p1"},{"from":"h","to":"p2"},{"from":"h","to":"p3"}],
+ "scenarios": [
+  {"label":"GET user:42","steps":[
+   {"caption":"<code>GET user:42</code>. Hashing the key points straight at partition 2; no other partition is touched.","seq":true,"packets":[{"from":"app","to":"h","label":"GET user:42"},{"from":"h","to":"p2","label":"user:42"}],"then":{"p2":{"hl":true}}},
+   {"caption":"The value comes back in about a millisecond, or far less from an in memory store like Redis.","packets":[{"from":"p2","to":"app","label":"value"}],"then":{"p2":{"badge":"~1 ms"}}}
+  ]},
+  {"label":"SET cart:7","steps":[
+   {"caption":"<code>SET cart:7 {...}</code> hashes to partition 1 and overwrites the whole value.","seq":true,"packets":[{"from":"app","to":"h","label":"SET cart:7"},{"from":"h","to":"p1","label":"cart:7"}],"then":{"p1":{"badge":"updated","hl":true}}},
+   {"caption":"The store does not look inside the value; to it the cart is just an opaque blob. That simplicity is why it scales so easily.","packets":[{"from":"p1","to":"app","label":"OK"}]}
+  ]},
+  {"label":"Find users in Pune","steps":[
+   {"caption":"\"Which users live in Pune?\" The city is <b>inside</b> the values, and there is no key to hash.","packets":[{"from":"app","to":"h","label":"city = Pune?"}],"then":{"h":{"badge":"no key!","tone":"red"}}},
+   {"caption":"The only option is to scan every partition and open every value. That is why key value stores struggle with queries by anything other than the key.","packets":[{"from":"h","to":"p1","label":"scan","count":3,"gap":200},{"from":"h","to":"p2","label":"scan","count":3,"gap":200},{"from":"h","to":"p3","label":"scan","count":3,"gap":200}],"then":{"p1":{"badge":"full scan"},"p2":{"badge":"full scan"},"p3":{"badge":"full scan"}}},
+   {"caption":"The fix is to design another key for that question, such as <code>city:Pune</code> holding a set of user ids, maintained on every write.","set":{"h":{"tone":"ink","badge":""}}}
+  ]},
+  {"label":"Partition key + sort key","steps":[
+   {"caption":"DynamoDB style: the partition key <code>chat#42</code> picks the partition, and inside it items are <b>sorted</b> by the sort key (a timestamp).","seq":true,"packets":[{"from":"app","to":"h","label":"chat#42"},{"from":"h","to":"p3","label":"chat#42"}],"then":{"p3":{"sub":"chat#42 sorted by time","hl":true}}},
+   {"caption":"So \"latest 20 messages in chat 42\" is one partition and one contiguous range read, not a scan.","packets":[{"from":"p3","to":"app","label":"20 items"}],"then":{"p3":{"badge":"range read"}}}
+  ]}
+ ]
+}
+</script></div>
+  <div class="grid2">
+    <div class="card"><h4>Strengths</h4><p>Lookup by key in about a millisecond or less, trivially partitioned by hashing the key, huge throughput, simple mental model.</p></div>
+    <div class="card"><h4>Weaknesses</h4><p>Querying by anything other than the key is hard or impossible; no joins; limited secondary indexes.</p></div>
+    <div class="card"><h4>Examples</h4><p>Redis, Memcached, Amazon DynamoDB, etcd, RocksDB (embedded).</p></div>
+    <div class="card"><h4>Use it for</h4><p>Caches, sessions, shopping carts, rate limiter counters, feature flags, leaderboards (Redis sorted sets), driver locations.</p></div>
+  </div>
+  <div class="callout note"><strong>From your notes</strong><p>Challenges of key value databases: they support data only as key value pairs, and queries are complex because everything is based on keys. You also noted Redis as the example, used as a caching solution, and later used Redis in the Uber design to hold driver locations updated every four seconds and in the web crawler to cache seed URLs.</p></div>
+  <div class="callout fix"><strong>Correction to your notes</strong><p>Your web crawler page says Redis is "consistent/stable, remains even after restart" while Memcached is "cleaned after every restart". Close, but precisely: <strong>both</strong> keep data in memory. Redis can <em>optionally</em> persist to disk with RDB snapshots and an AOF (append only file), so it can recover after a restart. Memcached has no persistence at all. Even with persistence, treat Redis as a cache or a fast secondary store, not your only copy of critical data unless you have configured and tested durability.</p></div>
+  <div class="callout tip"><strong>Interview tip</strong><p>DynamoDB is a key value store with a twist: a <em>partition key</em> plus an optional <em>sort key</em>. That lets you fetch "all messages in chat 42 ordered by time" efficiently. Design your keys around the queries you need, because you cannot change them later cheaply.</p></div>
+</section>
+
+<section class="topic" id="document">
+  <h2>Document databases</h2>
+  <p class="sub">Store a whole object as one JSON document, fetch it in one go.</p>
+  <p>A document database stores self contained documents, usually JSON or BSON. Each document can have its own shape, and you can index fields inside it. Think of a user profile with nested addresses and preferences stored as one blob, instead of spread across five tables.</p>
+  <pre><code>{
+  "_id": "post_9001",
+  "author": { "id": 7, "name": "Preksha" },
+  "text": "System design notes are live!",
+  "likes": 1203,
+  "comments": [
+    { "user": "ravi", "text": "Super helpful" },
+    { "user": "asha", "text": "Bookmarked" }
+  ]
+}</code></pre>
+  <div class="callout note"><strong>From your notes</strong><p>MongoDB "tries to bring the best of both worlds": structure and transactions from RDBMS, dynamic schema and scalability from NoSQL. In the chat app notes you added that MongoDB is chosen when the schema is dynamic and flexible, for example Facebook posts with likes and comments, which are better stored as JSON documents.</p></div>
+  <table>
+    <thead><tr><th>RDBMS term</th><th>Document DB term</th></tr></thead>
+    <tbody>
+      <tr><td>Database</td><td>Database</td></tr>
+      <tr><td>Table</td><td>Collection</td></tr>
+      <tr><td>Row</td><td>Document</td></tr>
+      <tr><td>Column</td><td>Field</td></tr>
+      <tr><td>Join</td><td>Embedding or <code>$lookup</code></td></tr>
+    </tbody>
+  </table>
+  <h3>Embed or reference?</h3>
+  <p>The core design decision in a document store. <strong>Embed</strong> when the child data is small, bounded, and always read with the parent (a user's addresses). <strong>Reference</strong> by id when the child list can grow without limit (a celebrity post with ten million comments would blow past MongoDB's 16 MB document limit) or is shared by many parents.</p>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Read a post","text":"Compare loading one post with its comments from a document store, from normalized tables, and with referenced comments.","viz":"flow","opts":{
+  "title":"One post, three data layouts","hint":"Pick a layout","width":640,"height":300,
+  "nodes":[
+   {"id":"app","shape":"user","x":60,"y":150,"label":"App"},
+   {"id":"doc","shape":"db","x":330,"y":150,"label":"posts collection","sub":"post_9001 + comments","w":190,"h":70,"tone":"green"},
+   {"id":"tp","shape":"db","x":420,"y":55,"label":"posts","w":130,"hidden":true},
+   {"id":"tc","shape":"db","x":420,"y":150,"label":"comments","w":130,"hidden":true},
+   {"id":"tu","shape":"db","x":420,"y":245,"label":"users","w":130,"hidden":true}
+  ],
+  "edges":[{"from":"app","to":"doc"},{"from":"app","to":"tp"},{"from":"app","to":"tc"},{"from":"app","to":"tu"}],
+  "scenarios":[
+   {"label":"Embedded document","steps":[
+    {"caption":"<code>db.posts.findOne({_id: \"post_9001\"})</code>: one request.","packets":[{"from":"app","to":"doc","label":"findOne"}]},
+    {"caption":"The author, likes and comments arrive together in one document, read from one place on disk. Perfect when the children are small and always shown with the parent.","packets":[{"from":"doc","to":"app","label":"whole post"}],"then":{"doc":{"badge":"1 read","hl":true}}}
+   ]},
+   {"label":"Relational tables","steps":[
+    {"caption":"The same screen from normalized tables needs the post, its comments and the commenters' names.","set":{"doc":{"hidden":true},"tp":{"hidden":false},"tc":{"hidden":false},"tu":{"hidden":false}},"packets":[{"from":"app","to":"tp","label":"post"},{"from":"app","to":"tc","label":"comments","delay":250},{"from":"app","to":"tu","label":"names","delay":500}]},
+    {"caption":"Three lookups (or one JOIN across three tables). Flexible for new questions, but more work per page view.","packets":[{"from":"tp","to":"app"},{"from":"tc","to":"app"},{"from":"tu","to":"app"}],"then":{"tc":{"badge":"join"}}}
+   ]},
+   {"label":"Referenced comments","steps":[
+    {"caption":"A celebrity post has ten million comments, so the post document only stores ids or nothing at all, and comments live in their own collection.","set":{"doc":{"x":300,"y":70,"label":"posts","sub":"post_9001 only"},"tc":{"hidden":false,"x":420,"y":225,"label":"comments","sub":"post_id = 9001"}},"packets":[{"from":"app","to":"doc","label":"post"}]},
+    {"caption":"Comments are fetched page by page, newest first, with an index on <code>post_id</code>. Two requests, but no document ever grows without limit.","packets":[{"from":"app","to":"tc","label":"page 1"},{"from":"tc","to":"app","label":"20 comments","delay":1100}],"then":{"tc":{"badge":"paged"}}}
+   ]}
+  ]}},
+ {"label":"Will it fit in 16 MB?","text":"MongoDB caps a single document at 16 MB. Drag the sliders to see when embedding comments stops being safe.","viz":"calc","opts":{
+  "title":"Embed or reference: the size check",
+  "inputs":[
+   {"id":"n","label":"Comments on the post","min":10,"max":10000000,"log":true,"value":2000,"format":"num"},
+   {"id":"b","label":"Bytes per comment","min":100,"max":2000,"step":50,"value":300,"format":"bytes"}
+  ],
+  "outputs":[
+   {"label":"Document size","expr":"n*b+1000","format":"bytes","tone":"amber","bar":"(n*b+1000)/16777216","note":"round((n*b+1000)/16777216*100)+'% of the 16 MB limit'"},
+   {"label":"Max comments that fit","expr":"floor((16777216-1000)/b)","format":"int"},
+   {"label":"Verdict","expr":"(n*b+1000)>16777216 ? 'Reference by id' : (n*b+1000)>1000000 ? 'Fits, but heavy' : 'Embed happily'","tone":"green","note":"(n*b+1000)>16777216 ? 'The write would be rejected. Move comments to their own collection.' : (n*b+1000)>1000000 ? 'Every read and update drags megabytes along. Consider referencing.' : 'Small and bounded: read it all in one go.'"}
+  ],
+  "presets":[{"label":"User addresses","values":{"n":10,"b":200}},{"label":"Popular blog post","values":{"n":5000,"b":400}},{"label":"Celebrity post","values":{"n":10000000,"b":300}}]
+ }}
+]}
+</script></div>
+  <div class="callout warn"><strong>Common mistake</strong><p>Embedding an unbounded array. It works in the demo and fails in production. Always ask "how big can this list get?"</p></div>
+</section>
+
+<section class="topic" id="wide-column">
+  <h2>Wide column stores</h2>
+  <p class="sub">Massive write throughput, rows grouped by partition, sorted by clustering key.</p>
+  <p>A wide column store organises data into tables of rows, but each row is identified by a <strong>partition key</strong> that decides which node holds it, and within a partition rows are sorted by a <strong>clustering key</strong>. Rows in the same table can have different columns. Under the hood they usually use LSM trees (covered below), which makes writes extremely cheap.</p>
+  <pre><code>CREATE TABLE messages (
+  chat_id    bigint,
+  message_id timeuuid,
+  sender_id  bigint,
+  body       text,
+  PRIMARY KEY ((chat_id), message_id)
+) WITH CLUSTERING ORDER BY (message_id DESC);
+/* "latest 50 messages in chat 42" is a single partition read */</code></pre>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title": "Cassandra style messages table",
+ "hint": "Write, read, then break the rule",
+ "width": 640, "height": 300,
+ "intro": "Partition key chat_id decides the node; clustering key message_id keeps rows sorted inside the partition, newest first.",
+ "nodes": [
+  {"id":"app","shape":"user","x":55,"y":150,"label":"Chat app"},
+  {"id":"co","x":190,"y":150,"label":"Coordinator","sub":"hash(chat_id)","w":120,"tone":"ink"},
+  {"id":"n1","shape":"db","x":380,"y":55,"label":"Node A","sub":"chat 7","w":120,"tone":"amber"},
+  {"id":"n2","shape":"db","x":380,"y":150,"label":"Node B","sub":"chat 42","w":120,"tone":"amber"},
+  {"id":"n3","shape":"db","x":380,"y":245,"label":"Node C","sub":"chat 99","w":120,"tone":"amber"},
+  {"id":"part","x":555,"y":150,"label":"chat 42 partition","sub":"m105, m104, m103 ...","w":150,"h":60,"tone":"green"}
+ ],
+ "edges": [{"from":"app","to":"co"},{"from":"co","to":"n1"},{"from":"co","to":"n2"},{"from":"co","to":"n3"},{"from":"n2","to":"part","arrow":false,"dashed":true}],
+ "scenarios": [
+  {"label":"Write a message","steps":[
+   {"caption":"A new message for chat 42 arrives. The coordinator hashes <code>chat_id = 42</code> and finds node B (plus its replicas in a real cluster).","seq":true,"packets":[{"from":"app","to":"co","label":"INSERT"},{"from":"co","to":"n2","label":"chat 42"}]},
+   {"caption":"Node B appends to its commit log and in memory memtable. No read before write, no page rewrite: this is why writes are so cheap.","set":{"n2":{"badge":"append","hl":true}},"packets":[{"from":"n2","to":"part","label":"m106"}],"then":{"part":{"sub":"m106, m105, m104 ...","badge":"sorted"}}}
+  ]},
+  {"label":"Read latest 50","steps":[
+   {"caption":"<code>SELECT ... WHERE chat_id = 42 LIMIT 50</code> includes the partition key, so exactly one node is asked.","seq":true,"packets":[{"from":"app","to":"co","label":"SELECT"},{"from":"co","to":"n2","label":"chat 42"}],"then":{"n2":{"hl":true}}},
+   {"caption":"Rows are already sorted newest first, so it is one sequential slice of one partition.","packets":[{"from":"part","to":"n2","label":"50 rows"},{"from":"n2","to":"app","label":"50 rows","delay":1000}],"then":{"part":{"badge":"one slice"}}}
+  ]},
+  {"label":"Query by sender","steps":[
+   {"caption":"\"All messages sent by user 8\" does not include <code>chat_id</code>, so the coordinator cannot pick a node.","packets":[{"from":"app","to":"co","label":"sender = 8?"}],"then":{"co":{"tone":"red","badge":"no partition key"}}},
+   {"caption":"It would have to scan every partition on every node (Cassandra refuses unless you add <code>ALLOW FILTERING</code>).","packets":[{"from":"co","to":"n1","label":"scan"},{"from":"co","to":"n2","label":"scan"},{"from":"co","to":"n3","label":"scan"}],"then":{"n1":{"badge":"full scan"},"n2":{"badge":"full scan"},"n3":{"badge":"full scan"}}},
+   {"caption":"The wide column way: create a second table <code>messages_by_sender</code> partitioned by sender_id and write to both. One table per query.","set":{"co":{"tone":"ink","badge":""}}}
+  ]}
+ ]
+}
+</script></div>
+  <div class="grid2">
+    <div class="card"><h4>Strengths</h4><p>Linear horizontal scaling, very high write rates, tunable consistency, no single leader (Cassandra), great for time ordered data per entity.</p></div>
+    <div class="card"><h4>Weaknesses</h4><p>No joins, limited ad hoc queries, you model one table per query, deletes create tombstones, eventual consistency by default.</p></div>
+    <div class="card"><h4>Examples</h4><p>Apache Cassandra, ScyllaDB, HBase, Google Bigtable.</p></div>
+    <div class="card"><h4>Use it for</h4><p>Chat messages (your WhatsApp notes used Cassandra with message id as key), activity feeds, IoT readings, driver location history.</p></div>
+  </div>
+  <div class="callout fix"><strong>Correction to your notes</strong><p>Your notes list Apache Cassandra as the example of a <em>columnar database</em>. Cassandra is a <strong>wide column</strong> store, which is a different thing: it stores data row by row inside partitions and is optimised for fast writes and key based reads. True <strong>columnar</strong> databases, which store each column contiguously for fast analytics, are things like Amazon Redshift, ClickHouse, Google BigQuery, Snowflake, and file formats like Parquet. The name confusion catches a lot of people.</p></div>
+  <div class="callout info"><strong>Real world</strong><p>Discord stored trillions of messages in Cassandra and later ScyllaDB, partitioned by channel and time bucket. Uber, as your notes say, has used Cassandra and more recently Google Spanner for globally consistent, high throughput storage.</p></div>
+</section>
+
+<section class="topic" id="columnar-olap">
+  <h2>Columnar analytics stores, OLTP vs OLAP</h2>
+  <p class="sub">Row stores run the business; column stores analyse it.</p>
+  <p>Imagine a table of a billion orders with 40 columns. The question "what was total revenue per city last month?" only needs two columns. A row store must read all 40 columns of every row. A <strong>column store</strong> keeps each column together on disk, so it reads just <code>city</code> and <code>amount</code>, and because a column holds similar values it compresses brilliantly.</p>
+
+  <div class="viz" data-viz="rowcol"><script type="application/json">
+{
+ "title": "Same table, two disk layouts",
+ "hint": "Pick a layout, then run a query",
+ "cols": ["order_id","user","city","amount","status","date"],
+ "tones": ["brand","blue","green","amber","red","muted"],
+ "rows": [
+  ["101","u7","Pune","250","paid","Mar 1"],
+  ["102","u3","Delhi","90","paid","Mar 1"],
+  ["103","u7","Pune","40","refund","Mar 2"],
+  ["104","u9","Mumbai","610","paid","Mar 2"],
+  ["105","u1","Delhi","75","paid","Mar 3"],
+  ["106","u4","Pune","120","paid","Mar 3"],
+  ["107","u2","Mumbai","300","paid","Mar 4"],
+  ["108","u9","Pune","55","paid","Mar 4"]
+ ],
+ "queries": [
+  {"label":"OLAP: amount per city","cols":["city","amount"],"rows":"all","result":"Pune 465 · Delhi 165 · Mumbai 910","sql":"SELECT city, SUM(amount) FROM orders GROUP BY city"},
+  {"label":"OLTP: fetch order 104","cols":"all","rows":[3],"result":"104 · u9 · Mumbai · 610 · paid · Mar 2","sql":"SELECT * FROM orders WHERE order_id = 104"}
+ ]
+}
+</script></div>
+  <div class="callout note"><strong>From your notes</strong><p>Columnar database, not row based: data is stored in the columns together, used in the world of analysis for faster aggregation of data, and gives better compression leading to more data in less space. (You also noted that in a row based store a single query returns the entire information about an entity.)</p></div>
+  <table>
+    <thead><tr><th></th><th>OLTP (online transaction processing)</th><th>OLAP (online analytical processing)</th></tr></thead>
+    <tbody>
+      <tr><td>Typical query</td><td>Fetch or update one order by id</td><td>Sum revenue by city over a year</td></tr>
+      <tr><td>Rows touched</td><td>A handful</td><td>Millions to billions</td></tr>
+      <tr><td>Storage layout</td><td>Row oriented</td><td>Column oriented</td></tr>
+      <tr><td>Users</td><td>Your app, many concurrent users</td><td>Analysts, dashboards, ML pipelines</td></tr>
+      <tr><td>Examples</td><td>PostgreSQL, MySQL, Oracle</td><td>Redshift, BigQuery, Snowflake, ClickHouse</td></tr>
+    </tbody>
+  </table>
+  <p>Data flows from OLTP to OLAP via ETL or change data capture pipelines (often through Kafka, which you will meet in Phase 6). Your chat notes said textual data goes into a "transactional database (OLTP)", which is exactly right.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title": "From OLTP to OLAP without hurting production",
+ "hint": "Play both scenarios",
+ "width": 640, "height": 280,
+ "intro": "Orders are written to a row store. Analysts need yearly totals. Where should their query run?",
+ "nodes": [
+  {"id":"users","shape":"user","x":55,"y":80,"label":"Shoppers"},
+  {"id":"an","shape":"user","x":55,"y":215,"label":"Analyst"},
+  {"id":"pg","shape":"db","x":220,"y":80,"label":"PostgreSQL","sub":"OLTP, row store","w":140,"h":64},
+  {"id":"cdc","x":400,"y":80,"label":"CDC + Kafka","sub":"reads the WAL","w":130,"tone":"ink"},
+  {"id":"wh","shape":"db","x":560,"y":160,"label":"Warehouse","sub":"OLAP, columnar","w":130,"h":64,"tone":"amber"}
+ ],
+ "edges": [{"from":"users","to":"pg"},{"from":"pg","to":"cdc"},{"from":"cdc","to":"wh"},{"from":"an","to":"wh"},{"from":"an","to":"pg","dashed":true,"tone":"red","hidden":true}],
+ "scenarios": [
+  {"label":"The right way","steps":[
+   {"caption":"Shoppers place orders: many tiny reads and writes by id. That is OLTP.","packets":[{"from":"users","to":"pg","label":"order","count":5,"gap":220,"dur":800}]},
+   {"caption":"Change data capture tails the database log and streams every change out, without querying the tables.","packets":[{"from":"pg","to":"cdc","label":"changes","count":3,"gap":300},{"from":"cdc","to":"wh","label":"batch","delay":1000}],"then":{"wh":{"badge":"minutes behind"}}},
+   {"caption":"The analyst's <code>SUM(amount) GROUP BY city</code> over a billion rows runs on the columnar warehouse. Production never notices.","packets":[{"from":"an","to":"wh","label":"SUM by city"},{"from":"wh","to":"an","label":"report","delay":1100}],"then":{"wh":{"hl":true}}}
+  ]},
+  {"label":"Run the report on production","steps":[
+   {"caption":"Someone points the dashboard straight at the OLTP primary.","edgeSet":{"an>pg":{"hidden":false}},"packets":[{"from":"an","to":"pg","label":"scan 1B rows","tone":"red"}]},
+   {"caption":"The full scan evicts hot pages from the buffer pool and hogs disk and CPU. Checkout slows to a crawl for every shopper.","set":{"pg":{"tone":"red","badge":"overloaded","hl":true}},"packets":[{"from":"users","to":"pg","label":"slow","count":3,"gap":300,"dur":2000,"tone":"red"}]}
+  ]}
+ ]
+}
+</script></div>
+  <div class="callout tip"><strong>Interview tip</strong><p>If the interviewer asks for analytics or reporting on top of your design, never run heavy aggregation queries on the production OLTP database. Say "I'll stream changes into a warehouse and run analytics there."</p></div>
+</section>
+
+<section class="topic" id="graph-timeseries-search">
+  <h2>Graph, time series and search stores</h2>
+  <p class="sub">Specialists you reach for when the data shape demands it.</p>
+
+  <h3>Graph databases</h3>
+  <p>A graph database stores <strong>vertices</strong> (nodes, like people or places) and <strong>edges</strong> (relationships, like "follows" or "road between"). The killer feature is traversing relationships many hops deep without expensive joins: "friends of friends who work at Google and live in Bengaluru".</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title": "Friends of friends at Google in Bengaluru",
+ "width": 640, "height": 300,
+ "intro": "A graph database walks edges from vertex to vertex, like following pointers, instead of joining whole tables.",
+ "nodes": [
+  {"id":"you","shape":"circle","x":80,"y":150,"label":"You","tone":"brand"},
+  {"id":"f1","x":250,"y":80,"label":"Asha","sub":"friend","tone":"blue"},
+  {"id":"f2","x":250,"y":220,"label":"Ravi","sub":"friend","tone":"blue"},
+  {"id":"g1","x":470,"y":50,"label":"Meera","sub":"Google · Bengaluru","w":160,"tone":"muted"},
+  {"id":"g2","x":470,"y":150,"label":"Kabir","sub":"Infosys · Pune","w":160,"tone":"muted"},
+  {"id":"g3","x":470,"y":250,"label":"Neha","sub":"Google · Bengaluru","w":160,"tone":"muted"}
+ ],
+ "edges": [
+  {"from":"you","to":"f1","label":"FRIEND"},{"from":"you","to":"f2"},
+  {"from":"f1","to":"g1"},{"from":"f1","to":"g2"},{"from":"f2","to":"g3"}
+ ],
+ "steps": [
+  {"caption":"<b>Hop 1:</b> start at your vertex and follow your FRIEND edges. Each vertex stores its edges directly, so this is a pointer walk.","packets":[{"from":"you","to":"f1"},{"from":"you","to":"f2"}],"then":{"f1":{"hl":true},"f2":{"hl":true}}},
+  {"caption":"<b>Hop 2:</b> follow their FRIEND edges in turn. Cost depends on how many edges you touch, not on how big the whole user table is.","set":{"f1":{"hl":false},"f2":{"hl":false}},"packets":[{"from":"f1","to":"g1"},{"from":"f1","to":"g2"},{"from":"f2","to":"g3"}],"then":{"g1":{"tone":"blue"},"g2":{"tone":"blue"},"g3":{"tone":"blue"}}},
+  {"caption":"<b>Filter:</b> keep people at Google in Bengaluru. Meera and Neha match, Kabir is dropped.","set":{"g1":{"tone":"green","hl":true,"badge":"match"},"g3":{"tone":"green","hl":true,"badge":"match"},"g2":{"dim":true}}},
+  {"caption":"In SQL each extra hop is another self join on a friendships table, and the cost explodes at three or four hops. That is when a graph store (or a graph layer like TAO) earns its place.","hold":2500}
+ ]
+}
+</script></div>
+  <div class="callout note"><strong>From your notes</strong><p>Graph database: a collection of vertices and edges; data which is complex is stored and represented in the form of graphs; modern applications like LinkedIn, Facebook and Google Maps.</p></div>
+  <div class="callout info"><strong>Real world</strong><p>Examples are Neo4j, Amazon Neptune and JanusGraph. The big players often build their own: Facebook's social graph runs on TAO, a graph layer over sharded MySQL with heavy caching. LinkedIn's "degrees of connection" uses a custom in memory graph service. So "graph shaped data" does not always mean "a graph database product".</p></div>
+
+  <h3>Time series databases</h3>
+  <p>Data that is mostly appended, always timestamped, and queried by time ranges: CPU metrics, stock ticks, sensor readings, driver GPS pings. Time series stores (InfluxDB, TimescaleDB, Prometheus, Amazon Timestream) compress sequential timestamps extremely well, downsample old data automatically ("keep per second data for 7 days, per minute data for a year"), and expire data with retention policies.</p>
+
+  <div class="viz" data-viz="calc"><script type="application/json">
+{
+ "title": "Why time series stores downsample",
+ "inputs": [
+  {"id":"sensors","label":"Sensors or servers reporting","min":100,"max":10000000,"log":true,"value":10000,"format":"num"},
+  {"id":"iv","label":"Seconds between readings","min":1,"max":60,"value":1,"unit":"s"},
+  {"id":"bpp","label":"Bytes per point after compression","min":1,"max":16,"value":2,"format":"bytes"},
+  {"id":"rawd","label":"Keep raw data for (days)","min":1,"max":90,"value":7},
+  {"id":"rolld","label":"Keep per minute rollups for (days)","min":30,"max":1095,"value":365}
+ ],
+ "outputs": [
+  {"label":"Points written per second","expr":"sensors/iv","format":"num","tone":"blue"},
+  {"label":"Raw tier","expr":"sensors*86400/iv*rawd*bpp","format":"bytes","note":"'every point for '+rawd+' days'"},
+  {"label":"Rollup tier","expr":"sensors*1440*rolld*bpp*4","format":"bytes","tone":"green","note":"'min, max, avg, count per minute for '+rolld+' days'"},
+  {"label":"Keeping raw for the full period","expr":"sensors*86400/iv*rolld*bpp","format":"bytes","tone":"red","note":"'downsampling saves about '+round((sensors*86400/iv*rolld*bpp)/(sensors*86400/iv*rawd*bpp+sensors*1440*rolld*bpp*4))+' times the space'"}
+ ],
+ "presets": [{"label":"Server metrics","values":{"sensors":10000,"iv":10,"bpp":2,"rawd":15,"rolld":395}},{"label":"Driver GPS pings","values":{"sensors":1000000,"iv":4,"bpp":8,"rawd":7,"rolld":90}}],
+ "caption": "Gorilla style compression stores a typical metric point in one or two bytes, because consecutive timestamps and values barely change. Old data is rolled up and the raw points expire automatically."
+}
+</script></div>
+
+  <h3>Search engines and the inverted index</h3>
+  <p>A regular index maps a row to its values. An <strong>inverted index</strong> flips that: it maps each <em>word</em> to the list of documents containing it, exactly like the index at the back of a textbook.</p>
+  <pre class="diagram">Documents                          Inverted index
+doc1: "system design notes"        "system"  → [doc1, doc3]
+doc2: "design patterns"            "design"  → [doc1, doc2]
+doc3: "distributed system"         "notes"   → [doc1]
+                                   "patterns"→ [doc2]
+Query "system design"  →  intersect lists  →  doc1 ranks highest</pre>
+  <p>Elasticsearch, OpenSearch and Apache Solr (all built on Lucene) add tokenization, stemming ("running" matches "run"), typo tolerance, relevance scoring (BM25), and aggregations. They are almost always a <strong>secondary</strong> store: the source of truth stays in your main database and changes are streamed into the search index.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title": "Build and query an inverted index",
+ "hint": "Index first, then search",
+ "width": 640, "height": 300,
+ "intro": "Three documents get tokenized into a word to document map, then the query \"system design\" intersects two posting lists.",
+ "nodes": [
+  {"id":"d1","x":95,"y":60,"label":"doc1","sub":"system design notes","w":150,"tone":"blue"},
+  {"id":"d2","x":95,"y":150,"label":"doc2","sub":"design patterns","w":150,"tone":"blue"},
+  {"id":"d3","x":95,"y":240,"label":"doc3","sub":"distributed system","w":150,"tone":"blue"},
+  {"id":"t1","x":340,"y":40,"label":"system","sub":"→ doc1, doc3","w":130,"tone":"amber"},
+  {"id":"t2","x":340,"y":113,"label":"design","sub":"→ doc1, doc2","w":130,"tone":"amber"},
+  {"id":"t3","x":340,"y":186,"label":"notes","sub":"→ doc1","w":130,"tone":"amber"},
+  {"id":"t4","x":340,"y":259,"label":"patterns","sub":"→ doc2","w":130,"tone":"amber"},
+  {"id":"q","x":560,"y":150,"label":"Query","sub":"system design","w":120,"tone":"brand"}
+ ],
+ "edges": [
+  {"from":"d1","to":"t1","dashed":true},{"from":"d1","to":"t2","dashed":true},{"from":"d2","to":"t2","dashed":true},{"from":"d3","to":"t1","dashed":true},
+  {"from":"q","to":"t1"},{"from":"q","to":"t2"}
+ ],
+ "steps": [
+  {"caption":"<b>Indexing:</b> each document is split into words (tokenized, lowercased, stemmed), and each word records which documents contain it.","packets":[{"from":"d1","to":"t1","label":"system"},{"from":"d1","to":"t2","label":"design","delay":200},{"from":"d2","to":"t2","delay":400},{"from":"d3","to":"t1","delay":600}]},
+  {"caption":"<b>Query:</b> \"system design\" looks up just two entries in the index, not every document.","packets":[{"from":"q","to":"t1","label":"system"},{"from":"q","to":"t2","label":"design"}],"then":{"t1":{"hl":true},"t2":{"hl":true}}},
+  {"caption":"<b>Intersect and rank:</b> doc1 is in both lists, so it scores highest (BM25 also weighs rare words more). doc2 and doc3 match one word each.","set":{"t1":{"hl":false},"t2":{"hl":false}},"packets":[{"from":"t1","to":"d1"},{"from":"t2","to":"d1"}],"then":{"d1":{"tone":"green","hl":true,"badge":"rank 1"},"d2":{"badge":"rank 2"},"d3":{"badge":"rank 2"}}}
+ ]
+}
+</script></div>
+  <div class="callout tip"><strong>Interview tip</strong><p>Any time a problem mentions "search by keyword", "autocomplete", or "filter products by many attributes", reach for a search index fed by change data capture. Mention that it is eventually consistent with the primary store.</p></div>
+</section>
+
+<section class="topic" id="sql-vs-nosql">
+  <h2>SQL or NoSQL? Making the call</h2>
+  <p class="sub">A decision framework you can say out loud in two minutes.</p>
+  <table>
+    <thead><tr><th>Question to ask</th><th>Leans SQL</th><th>Leans NoSQL</th></tr></thead>
+    <tbody>
+      <tr><td>Is the data highly relational with many joins?</td><td>Yes</td><td>No, mostly accessed by one key</td></tr>
+      <tr><td>Do I need multi row ACID transactions?</td><td>Yes (money, inventory, bookings)</td><td>Single item atomicity is enough</td></tr>
+      <tr><td>Is the schema stable?</td><td>Yes</td><td>Changes often or varies per record</td></tr>
+      <tr><td>What are the write volumes?</td><td>Moderate, fits a primary plus replicas</td><td>Huge, needs many write nodes</td></tr>
+      <tr><td>Are queries known up front?</td><td>Need flexible ad hoc queries</td><td>Few, well known access patterns</td></tr>
+      <tr><td>Consistency need?</td><td>Strong</td><td>Eventual is acceptable</td></tr>
+    </tbody>
+  </table>
+  <pre class="diagram">Need multi row transactions or complex joins?
+   ├─ yes → Relational (PostgreSQL / MySQL), shard later if needed
+   └─ no  → What is the access pattern?
+            ├─ lookup by key, ultra fast       → Key value (Redis, DynamoDB)
+            ├─ flexible nested objects         → Document (MongoDB)
+            ├─ huge write volume, time ordered → Wide column (Cassandra)
+            ├─ deep relationship traversal     → Graph (Neo4j)
+            ├─ metrics over time               → Time series (InfluxDB)
+            ├─ full text search                → Search index (Elasticsearch)
+            └─ analytics over billions of rows → Columnar warehouse (BigQuery)</pre>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title": "Route a workload to the right store",
+ "hint": "Pick a workload",
+ "width": 640, "height": 340,
+ "intro": "Pick a workload above. It goes through the first question, then lands on the store whose strengths match its access pattern.",
+ "nodes": [
+  {"id":"wl","x":75,"y":170,"label":"Workload","sub":"?","w":124,"tone":"muted"},
+  {"id":"q1","x":245,"y":170,"label":"Joins or\nmulti row ACID?","w":140,"h":64,"tone":"ink"},
+  {"id":"sql","x":510,"y":30,"label":"Relational · PostgreSQL","w":210,"h":30,"tone":"brand"},
+  {"id":"kv","x":510,"y":70,"label":"Key value · Redis, DynamoDB","w":210,"h":30,"tone":"green"},
+  {"id":"doc","x":510,"y":110,"label":"Document · MongoDB","w":210,"h":30,"tone":"green"},
+  {"id":"wc","x":510,"y":150,"label":"Wide column · Cassandra","w":210,"h":30,"tone":"amber"},
+  {"id":"gr","x":510,"y":190,"label":"Graph · Neo4j","w":210,"h":30,"tone":"blue"},
+  {"id":"ts","x":510,"y":230,"label":"Time series · InfluxDB","w":210,"h":30,"tone":"red"},
+  {"id":"se","x":510,"y":270,"label":"Search · Elasticsearch","w":210,"h":30,"tone":"muted"},
+  {"id":"ol","x":510,"y":310,"label":"Columnar · BigQuery","w":210,"h":30,"tone":"amber"}
+ ],
+ "edges": [
+  {"from":"wl","to":"q1"},
+  {"from":"q1","to":"sql","label":"yes"},{"from":"q1","to":"kv"},{"from":"q1","to":"doc"},{"from":"q1","to":"wc"},
+  {"from":"q1","to":"gr"},{"from":"q1","to":"ts"},{"from":"q1","to":"se"},{"from":"q1","to":"ol","label":"no: by pattern"}
+ ],
+ "scenarios": [
+  {"label":"Wallet ledger","steps":[
+   {"caption":"A transfer touches two balances that must change together, with constraints that can never break.","set":{"wl":{"sub":"wallet ledger"}},"packets":[{"from":"wl","to":"q1","label":"ledger"}]},
+   {"caption":"Yes to multi row ACID, so <b>relational</b>. Shard by account id later if volume demands it.","packets":[{"from":"q1","to":"sql"}],"then":{"sql":{"hl":true,"badge":"pick"}}}
+  ]},
+  {"label":"Chat messages","steps":[
+   {"caption":"Billions of messages a day, always read as \"latest messages in this chat\".","set":{"wl":{"sub":"chat messages"}},"packets":[{"from":"wl","to":"q1","label":"messages"}]},
+   {"caption":"No joins, huge write volume, time ordered per chat: <b>wide column</b>, partitioned by chat_id.","packets":[{"from":"q1","to":"wc"}],"then":{"wc":{"hl":true,"badge":"pick"}}}
+  ]},
+  {"label":"Product catalog","steps":[
+   {"caption":"A phone has screen size and battery; a shirt has fabric and fit. Attributes vary per product.","set":{"wl":{"sub":"product catalog"}},"packets":[{"from":"wl","to":"q1","label":"catalog"}]},
+   {"caption":"Flexible nested objects read as a whole: <b>document</b> store (or Postgres JSONB if you also need transactions).","packets":[{"from":"q1","to":"doc"}],"then":{"doc":{"hl":true,"badge":"pick"}}}
+  ]},
+  {"label":"Sessions and carts","steps":[
+   {"caption":"Always fetched by session id, must be very fast, fine to expire.","set":{"wl":{"sub":"sessions"}},"packets":[{"from":"wl","to":"q1","label":"session"}]},
+   {"caption":"Pure lookup by key: <b>key value</b> store with a TTL.","packets":[{"from":"q1","to":"kv"}],"then":{"kv":{"hl":true,"badge":"pick"}}}
+  ]},
+  {"label":"Friends of friends","steps":[
+   {"caption":"\"People you may know\" walks relationships two or three hops deep.","set":{"wl":{"sub":"social graph"}},"packets":[{"from":"wl","to":"q1","label":"graph"}]},
+   {"caption":"Deep traversal is the shape: <b>graph</b> database or a graph layer.","packets":[{"from":"q1","to":"gr"}],"then":{"gr":{"hl":true,"badge":"pick"}}}
+  ]},
+  {"label":"CPU metrics","steps":[
+   {"caption":"Every server reports numbers every few seconds, queried by time range.","set":{"wl":{"sub":"metrics"}},"packets":[{"from":"wl","to":"q1","label":"metrics"}]},
+   {"caption":"Append only, timestamped, downsampled with age: <b>time series</b> store.","packets":[{"from":"q1","to":"ts"}],"then":{"ts":{"hl":true,"badge":"pick"}}}
+  ]},
+  {"label":"Keyword search","steps":[
+   {"caption":"Users type \"red running shoes\" and expect ranked, typo tolerant results.","set":{"wl":{"sub":"product search"}},"packets":[{"from":"wl","to":"q1","label":"search"}]},
+   {"caption":"Full text relevance needs an inverted index: <b>search</b> engine, fed from the main database.","packets":[{"from":"q1","to":"se"}],"then":{"se":{"hl":true,"badge":"pick"}}}
+  ]},
+  {"label":"Revenue dashboard","steps":[
+   {"caption":"Sum revenue by city over three years of orders.","set":{"wl":{"sub":"analytics"}},"packets":[{"from":"wl","to":"q1","label":"report"}]},
+   {"caption":"Scans billions of rows but few columns: <b>columnar</b> warehouse, never the OLTP primary.","packets":[{"from":"q1","to":"ol"}],"then":{"ol":{"hl":true,"badge":"pick"}}}
+  ]}
+ ]
+}
+</script></div>
+  <div class="callout info"><strong>Real world</strong><p>This is called <strong>polyglot persistence</strong>. Your own chat app notes did exactly this: Cassandra for messages, MySQL for user data, S3 or HDFS for media, and a cache for sync. Interviewers love seeing each store chosen for a reason.</p></div>
+</section>
+
+<section class="topic" id="indexing">
+  <h2>Indexing: B trees, LSM trees and their costs</h2>
+  <p class="sub">The single biggest lever for read performance, and a hidden tax on writes.</p>
+  <p>Without an index, finding a user by email means a <strong>full table scan</strong>: read every row. An index is a separate, sorted data structure that maps column values to row locations, like the index at the back of a book. Lookups drop from O(n) to roughly O(log n).</p>
+  <div class="callout note"><strong>From your notes</strong><p>Indexing improves the performance of read queries; B trees (balanced trees) are used and help store data in sorted order. Disadvantages: it takes a lot of space, and it reduces write speed and worsens performance if the database is write heavy, because every write triggers restructuring and sorting of the B tree. Index when the database is read heavy, and only on the columns mostly used in the WHERE clause.</p></div>
+
+  <figure class="svg">
+    <svg viewBox="0 0 640 300" role="img" aria-label="B tree versus LSM tree">
+      <text x="160" y="22" text-anchor="middle" style="fill:var(--brand-ink);font-weight:700;font-size:15px">B tree (update in place)</text>
+      <rect x="120" y="40" width="80" height="30" rx="6" style="fill:var(--brand-soft);stroke:var(--brand)"/>
+      <text x="160" y="60" text-anchor="middle" style="fill:var(--ink);font-size:12px">40 | 80</text>
+      <rect x="20" y="110" width="80" height="30" rx="6" style="fill:var(--brand-soft);stroke:var(--brand)"/>
+      <text x="60" y="130" text-anchor="middle" style="fill:var(--ink);font-size:12px">10 | 25</text>
+      <rect x="120" y="110" width="80" height="30" rx="6" style="fill:var(--brand-soft);stroke:var(--brand)"/>
+      <text x="160" y="130" text-anchor="middle" style="fill:var(--ink);font-size:12px">50 | 65</text>
+      <rect x="220" y="110" width="80" height="30" rx="6" style="fill:var(--brand-soft);stroke:var(--brand)"/>
+      <text x="260" y="130" text-anchor="middle" style="fill:var(--ink);font-size:12px">90 | 99</text>
+      <line x1="140" y1="70" x2="60" y2="110" style="stroke:var(--muted)"/>
+      <line x1="160" y1="70" x2="160" y2="110" style="stroke:var(--muted)"/>
+      <line x1="180" y1="70" x2="260" y2="110" style="stroke:var(--muted)"/>
+      <text x="160" y="180" text-anchor="middle" style="fill:var(--muted);font-size:12px">Fixed size pages on disk, rewritten in place</text>
+      <text x="160" y="200" text-anchor="middle" style="fill:var(--muted);font-size:12px">Fast, predictable reads · random writes</text>
+      <text x="160" y="220" text-anchor="middle" style="fill:var(--muted);font-size:12px">PostgreSQL, MySQL InnoDB, Oracle</text>
+
+      <line x1="320" y1="15" x2="320" y2="285" style="stroke:var(--line);stroke-width:2"/>
+
+      <text x="480" y="22" text-anchor="middle" style="fill:var(--amber);font-weight:700;font-size:15px">LSM tree (append, then merge)</text>
+      <rect x="400" y="40" width="160" height="30" rx="6" style="fill:var(--green-soft);stroke:var(--green)"/>
+      <text x="480" y="60" text-anchor="middle" style="fill:var(--ink);font-size:12px">Memtable (sorted, in RAM)</text>
+      <line x1="480" y1="70" x2="480" y2="95" style="stroke:var(--muted)"/>
+      <text x="500" y="88" style="fill:var(--muted);font-size:11px">flush</text>
+      <rect x="350" y="95" width="80" height="26" rx="6" style="fill:var(--amber-soft);stroke:var(--amber)"/>
+      <text x="390" y="113" text-anchor="middle" style="fill:var(--ink);font-size:11px">SSTable 3</text>
+      <rect x="440" y="95" width="80" height="26" rx="6" style="fill:var(--amber-soft);stroke:var(--amber)"/>
+      <text x="480" y="113" text-anchor="middle" style="fill:var(--ink);font-size:11px">SSTable 2</text>
+      <rect x="530" y="95" width="80" height="26" rx="6" style="fill:var(--amber-soft);stroke:var(--amber)"/>
+      <text x="570" y="113" text-anchor="middle" style="fill:var(--ink);font-size:11px">SSTable 1</text>
+      <line x1="480" y1="121" x2="480" y2="145" style="stroke:var(--muted)"/>
+      <text x="500" y="138" style="fill:var(--muted);font-size:11px">compaction</text>
+      <rect x="380" y="145" width="200" height="26" rx="6" style="fill:var(--amber-soft);stroke:var(--amber);stroke-width:2"/>
+      <text x="480" y="163" text-anchor="middle" style="fill:var(--ink);font-size:11px">Larger merged SSTable</text>
+      <text x="480" y="200" text-anchor="middle" style="fill:var(--muted);font-size:12px">Sequential writes, immutable files</text>
+      <text x="480" y="220" text-anchor="middle" style="fill:var(--muted);font-size:12px">Very fast writes · reads may check many files</text>
+      <text x="480" y="240" text-anchor="middle" style="fill:var(--muted);font-size:12px">Cassandra, RocksDB, HBase, LevelDB</text>
+      <text x="320" y="280" text-anchor="middle" style="fill:var(--ink);font-size:13px">Both keep data sorted. They differ in how they pay for writes.</text>
+    </svg>
+    <figcaption>B trees favour reads, LSM trees favour writes. Bloom filters help LSM reads skip files that cannot contain the key.</figcaption>
+  </figure>
+
+  <h3>Index types worth knowing</h3>
+  <table>
+    <thead><tr><th>Index</th><th>What it does</th><th>Example</th></tr></thead>
+    <tbody>
+      <tr><td>Primary / clustered</td><td>The table itself is stored in key order (InnoDB does this on the primary key).</td><td>Rows physically sorted by <code>id</code>.</td></tr>
+      <tr><td>Secondary</td><td>Extra index on another column, pointing back to the row.</td><td><code>INDEX(email)</code></td></tr>
+      <tr><td>Composite</td><td>Index on several columns in a fixed order. Follows the leftmost prefix rule.</td><td><code>INDEX(city, created_at)</code> helps <code>WHERE city = ?</code> and <code>WHERE city = ? AND created_at &gt; ?</code>, but not <code>WHERE created_at &gt; ?</code> alone.</td></tr>
+      <tr><td>Covering</td><td>The index contains every column the query needs, so the table is never touched.</td><td><code>INDEX(user_id, status, total)</code> for a query selecting only those.</td></tr>
+      <tr><td>Hash</td><td>Exact match only, no range queries.</td><td>In memory lookups.</td></tr>
+      <tr><td>Full text / inverted</td><td>Word to document lookups.</td><td>Search boxes.</td></tr>
+      <tr><td>Geospatial</td><td>Nearby queries using geohash, R tree or quadtree.</td><td>"Drivers within 2 km", like your Uber notes.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn"><strong>Common mistake</strong><p>"Just index every column." Each index is another structure to update on every insert, update and delete, and it eats memory and disk. A table with ten indexes does roughly ten extra writes per row change. Index what your real queries filter, join and sort on, then verify with <code>EXPLAIN</code>.</p></div>
+  <div class="callout tip"><strong>Interview tip</strong><p>When you design a table, name the index right after: "messages partitioned by chat_id, clustered by message_id descending, so loading the latest page is one sequential read." It proves you designed the schema from the query backwards.</p></div>
+</section>
+
+<section class="topic" id="partitioning-sharding">
+  <h2>Partitioning and sharding</h2>
+  <p class="sub">When one table, or one machine, simply is not enough.</p>
+  <p>Picture a library with one gigantic shelf holding every book. Partitioning is splitting it into sections (A to F, G to M and so on). Sharding is moving those sections into different buildings, each with its own librarian. Each piece is smaller, faster to search, and can be served in parallel.</p>
+  <div class="callout note"><strong>From your notes</strong><p>Partitioning or sharding is breaking a larger table into smaller tables based on certain criteria. You wrote the key distinction: <strong>partitioning</strong> is used on the same machine or instance, while <strong>sharding</strong> is used across multiple machines or instances. Criteria: range based, list based, and hash based partitioning, with hash being the most commonly used technique. You also noted that partitioning is independent of read write operations.</p></div>
+  <p>A small refinement: there are two directions of splitting. <strong>Horizontal partitioning</strong> splits rows (users 1 to 1M here, 1M to 2M there); this is what sharding usually means. <strong>Vertical partitioning</strong> splits columns (keep the hot <code>name, email</code> columns in one table and the rarely read <code>bio, settings</code> in another).</p>
+
+  <table>
+    <thead><tr><th>Strategy</th><th>How rows are assigned</th><th>Good at</th><th>Watch out for</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Range based</strong></td><td>Key ranges: orders from January in P1, February in P2.</td><td>Range queries ("orders last week") hit one partition.</td><td>Hotspots: all new writes land on the latest range.</td></tr>
+      <tr><td><strong>List based</strong></td><td>Explicit lists: India and Nepal in P1, USA and Canada in P2.</td><td>Data residency, regional routing.</td><td>Uneven sizes if one list is huge.</td></tr>
+      <tr><td><strong>Hash based</strong></td><td><code>hash(user_id) mod N</code></td><td>Even spread of data and load.</td><td>Range queries scatter to all shards; changing N moves almost everything (fix: consistent hashing).</td></tr>
+      <tr><td><strong>Directory / lookup based</strong></td><td>A lookup service maps each key or tenant to a shard.</td><td>Total flexibility, move one tenant at a time.</td><td>The directory is an extra hop and must be highly available.</td></tr>
+    </tbody>
+  </table>
+
+  <figure class="svg">
+    <svg viewBox="0 0 620 230" role="img" aria-label="Hash based sharding">
+      <rect x="20" y="85" width="120" height="50" rx="10" style="fill:var(--brand-soft);stroke:var(--brand);stroke-width:2"/>
+      <text x="80" y="106" text-anchor="middle" style="fill:var(--brand-ink);font-weight:700;font-size:13px">App / router</text>
+      <text x="80" y="124" text-anchor="middle" style="fill:var(--ink);font-size:11px">hash(user_id) mod 3</text>
+      <g style="font-size:12px">
+        <rect x="380" y="15" width="200" height="50" rx="10" style="fill:var(--amber-soft);stroke:var(--amber);stroke-width:2"/>
+        <text x="480" y="37" text-anchor="middle" style="fill:var(--amber);font-weight:700">Shard 0 · machine A</text>
+        <text x="480" y="55" text-anchor="middle" style="fill:var(--ink)">users 3, 6, 9 ...</text>
+        <rect x="380" y="85" width="200" height="50" rx="10" style="fill:var(--amber-soft);stroke:var(--amber);stroke-width:2"/>
+        <text x="480" y="107" text-anchor="middle" style="fill:var(--amber);font-weight:700">Shard 1 · machine B</text>
+        <text x="480" y="125" text-anchor="middle" style="fill:var(--ink)">users 1, 4, 7 ...</text>
+        <rect x="380" y="155" width="200" height="50" rx="10" style="fill:var(--amber-soft);stroke:var(--amber);stroke-width:2"/>
+        <text x="480" y="177" text-anchor="middle" style="fill:var(--amber);font-weight:700">Shard 2 · machine C</text>
+        <text x="480" y="195" text-anchor="middle" style="fill:var(--ink)">users 2, 5, 8 ...</text>
+      </g>
+      <line x1="140" y1="105" x2="380" y2="40" style="stroke:var(--muted);stroke-width:2"/>
+      <line x1="140" y1="110" x2="380" y2="110" style="stroke:var(--muted);stroke-width:2"/>
+      <line x1="140" y1="115" x2="380" y2="180" style="stroke:var(--muted);stroke-width:2"/>
+    </svg>
+    <figcaption>Each shard is an independent database holding a slice of the rows. Usually each shard also has its own replicas.</figcaption>
+  </figure>
+</section>
+
+<section class="topic" id="shard-keys">
+  <h2>Shard keys, hotspots and resharding</h2>
+  <p class="sub">The decision that is easy to make and very painful to undo.</p>
+  <h3>Choosing a shard key</h3>
+  <p>A good shard key has <strong>high cardinality</strong> (many distinct values), spreads <strong>load evenly</strong>, and matches your <strong>most common query</strong> so that query hits a single shard.</p>
+  <table>
+    <thead><tr><th>System</th><th>Good shard key</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Chat app</td><td><code>chat_id</code></td><td>Loading a conversation hits one shard; messages stay together.</td></tr>
+      <tr><td>E commerce orders</td><td><code>user_id</code></td><td>"My orders" is one shard. Seller reports become scatter gather, so serve them from analytics.</td></tr>
+      <tr><td>Ride sharing trips</td><td><code>trip_id</code> or city plus time</td><td>Even spread; city keeps geographic queries local.</td></tr>
+      <tr><td>Multi tenant SaaS</td><td><code>tenant_id</code></td><td>Each customer's data stays together and can be moved as a unit.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn"><strong>Common mistake</strong><p>Sharding by timestamp or an auto increment id with range partitioning. Every new write goes to the newest shard, so one machine burns while the rest sit idle.</p></div>
+
+  <h3>Hotspots and the celebrity problem</h3>
+  <p>Even with hashing, one key can be wildly popular. When a celebrity with 100 million followers posts, every read for that post hits one shard. Fixes:</p>
+  <ul>
+    <li>Cache the hot key aggressively, ideally close to users (CDN or local in process cache).</li>
+    <li><strong>Key salting</strong>: split one hot key into <code>post_42#0</code> through <code>post_42#9</code> spread over shards, and merge on read (useful for counters like likes).</li>
+    <li>Replicate hot partitions more widely and spread reads across those replicas.</li>
+    <li>Treat celebrities differently in the design, for example pull their posts at read time instead of pushing to millions of feeds (more in Phase 9).</li>
+  </ul>
+
+  <h3>Resharding</h3>
+  <p>With <code>hash mod N</code>, going from 3 to 4 shards changes the shard of roughly three quarters of all keys. That is a migration nightmare. <strong>Consistent hashing</strong> (Phase 4) moves only about 1/N of keys when a node is added. Other approaches: start with many <em>logical</em> shards (say 1024) mapped onto a few physical machines and just move logical shards around later, or use a directory service.</p>
+
+  <h3>Cross shard queries</h3>
+  <p>Anything that does not include the shard key becomes <strong>scatter gather</strong>: send the query to every shard and merge results. It is slow and its latency equals the slowest shard. Cross shard transactions need two phase commit or sagas (Phase 7). The usual answers: denormalize so most queries carry the shard key, keep a secondary index table keyed differently, or send that workload to a search index or warehouse.</p>
+
+  <div class="callout note"><strong>From your notes</strong><p>Your optimization order is gold: first <strong>write a good query</strong>, then <strong>go for indexing</strong>, and only if indexing is not helping, go for <strong>partitioning or sharding</strong> (hash based, because it gives control over the number of partitions and works on IDs). You also noted that caching avoids redundant reads.</p></div>
+  <div class="callout tip"><strong>Interview tip</strong><p>Interviewers respect people who do not shard too early. A strong progression: "Optimise queries and indexes, add a cache, add read replicas, scale the primary vertically, and only then shard, choosing the key based on our dominant access pattern."</p></div>
+</section>
+
+<section class="topic" id="replication">
+  <h2>Replication topologies and quorums</h2>
+  <p class="sub">Copies of data for availability, durability and read scaling, and the headaches they bring.</p>
+  <p>Replication means keeping the same data on multiple machines (you met it in Phase 2 as the cure for node failure and network partitions). Here we look at <em>how</em> databases arrange those copies.</p>
+
+  <figure class="svg">
+    <svg viewBox="0 0 660 230" role="img" aria-label="Replication topologies">
+      <g style="font-size:12px">
+        <text x="105" y="20" text-anchor="middle" style="fill:var(--ink);font-weight:700;font-size:14px">Single leader</text>
+        <rect x="65" y="35" width="80" height="34" rx="8" style="fill:var(--brand);stroke:var(--brand)"/>
+        <text x="105" y="57" text-anchor="middle" style="fill:#fff;font-weight:700">Primary</text>
+        <rect x="10" y="130" width="60" height="30" rx="8" style="fill:var(--brand-soft);stroke:var(--brand)"/>
+        <text x="40" y="150" text-anchor="middle" style="fill:var(--ink)">Replica</text>
+        <rect x="75" y="130" width="60" height="30" rx="8" style="fill:var(--brand-soft);stroke:var(--brand)"/>
+        <text x="105" y="150" text-anchor="middle" style="fill:var(--ink)">Replica</text>
+        <rect x="140" y="130" width="60" height="30" rx="8" style="fill:var(--brand-soft);stroke:var(--brand)"/>
+        <text x="170" y="150" text-anchor="middle" style="fill:var(--ink)">Replica</text>
+        <line x1="95" y1="69" x2="40" y2="130" style="stroke:var(--muted);stroke-width:2"/>
+        <line x1="105" y1="69" x2="105" y2="130" style="stroke:var(--muted);stroke-width:2"/>
+        <line x1="115" y1="69" x2="170" y2="130" style="stroke:var(--muted);stroke-width:2"/>
+        <text x="105" y="190" text-anchor="middle" style="fill:var(--muted)">writes → primary</text>
+        <text x="105" y="208" text-anchor="middle" style="fill:var(--muted)">reads → any node</text>
+
+        <text x="330" y="20" text-anchor="middle" style="fill:var(--ink);font-weight:700;font-size:14px">Multi leader</text>
+        <rect x="255" y="60" width="70" height="34" rx="8" style="fill:var(--green);stroke:var(--green)"/>
+        <text x="290" y="82" text-anchor="middle" style="fill:#fff;font-weight:700">Leader A</text>
+        <rect x="340" y="60" width="70" height="34" rx="8" style="fill:var(--green);stroke:var(--green)"/>
+        <text x="375" y="82" text-anchor="middle" style="fill:#fff;font-weight:700">Leader B</text>
+        <path d="M325 70 L340 70" style="stroke:var(--muted);stroke-width:2"/>
+        <path d="M325 84 L340 84" style="stroke:var(--muted);stroke-width:2"/>
+        <text x="330" y="130" text-anchor="middle" style="fill:var(--muted)">both accept writes</text>
+        <text x="330" y="148" text-anchor="middle" style="fill:var(--muted)">and sync each other</text>
+        <text x="330" y="190" text-anchor="middle" style="fill:var(--muted)">conflicts must be resolved</text>
+
+        <text x="560" y="20" text-anchor="middle" style="fill:var(--ink);font-weight:700;font-size:14px">Leaderless (N = 3)</text>
+        <rect x="465" y="95" width="60" height="30" rx="8" style="fill:var(--amber-soft);stroke:var(--amber)"/>
+        <text x="495" y="115" text-anchor="middle" style="fill:var(--ink)">Node 1</text>
+        <rect x="530" y="95" width="60" height="30" rx="8" style="fill:var(--amber-soft);stroke:var(--amber)"/>
+        <text x="560" y="115" text-anchor="middle" style="fill:var(--ink)">Node 2</text>
+        <rect x="595" y="95" width="60" height="30" rx="8" style="fill:var(--amber-soft);stroke:var(--amber)"/>
+        <text x="625" y="115" text-anchor="middle" style="fill:var(--ink)">Node 3</text>
+        <circle cx="560" cy="50" r="14" style="fill:var(--paper);stroke:var(--ink)"/>
+        <text x="560" y="54" text-anchor="middle" style="fill:var(--ink);font-size:10px">client</text>
+        <line x1="552" y1="62" x2="495" y2="95" style="stroke:var(--muted);stroke-width:2"/>
+        <line x1="560" y1="64" x2="560" y2="95" style="stroke:var(--muted);stroke-width:2"/>
+        <line x1="568" y1="62" x2="625" y2="95" style="stroke:var(--muted);stroke-width:2"/>
+        <text x="560" y="160" text-anchor="middle" style="fill:var(--muted)">write to W nodes</text>
+        <text x="560" y="178" text-anchor="middle" style="fill:var(--muted)">read from R nodes</text>
+        <text x="560" y="196" text-anchor="middle" style="fill:var(--muted)">R + W &gt; N means overlap</text>
+      </g>
+    </svg>
+    <figcaption>Three ways to arrange replicas. Modern docs say primary and replica, or leader and follower, instead of master and slave.</figcaption>
+  </figure>
+
+  <h3>Single leader (master slave)</h3>
+  <div class="callout note"><strong>From your notes</strong><p>Master slave strategy: "all read write operations occur at the master machine and then they are passed onto slave machines". Master master strategy: "read write operations can occur at any machine", with masters communicating via the gossip protocol.</p></div>
+  <div class="callout fix"><strong>Correction to your notes</strong><p>In single leader replication, <strong>writes</strong> go to the master, but <strong>reads can be served by the replicas</strong>. That is the whole point of read replicas: a read heavy app (most apps are 10 to 100 times more reads than writes) adds replicas to scale reads. Also, gossip is mainly used for cluster membership and failure detection (Cassandra uses it so nodes learn who is alive); the actual data is usually replicated by shipping the write ahead log or by the coordinator sending writes directly to replicas, not by gossip.</p></div>
+  <p>Replication can be <strong>synchronous</strong> (the primary waits for the replica to confirm before acknowledging the write: safe but slower, and a slow replica stalls writes), <strong>asynchronous</strong> (acknowledge immediately, replicate in the background: fast, but a primary crash can lose the last few writes), or <strong>semi synchronous</strong> (wait for at least one replica). When the primary dies, a replica is promoted (<strong>failover</strong>). Beware <strong>split brain</strong>, where two nodes both believe they are the primary; consensus systems like ZooKeeper or etcd help elect exactly one (Phase 7).</p>
+
+  <h3>Multi leader (master master)</h3>
+  <p>Several nodes accept writes, typically one per data center, so users everywhere get low write latency and one region can fail without stopping writes. The price is <strong>write conflicts</strong>: two people edit the same row in different regions at the same moment. Resolution options:</p>
+  <ul>
+    <li><strong>Last write wins (LWW)</strong>: keep the write with the latest timestamp. Simple, but silently drops data and depends on clocks.</li>
+    <li><strong>Vector clocks / version vectors</strong>: track causality per node, detect that two writes were concurrent, and keep both as siblings for the app or user to merge (Amazon's original Dynamo shopping cart).</li>
+    <li><strong>CRDTs</strong>: data types designed to merge automatically (counters, sets), used in collaborative editors.</li>
+    <li>Avoid conflicts by routing each record's writes to a "home" region.</li>
+  </ul>
+
+  <h3>Leaderless and quorums</h3>
+  <p>In Dynamo style systems (Cassandra, Riak, ScyllaDB), any node can take a write. With <strong>N</strong> replicas, a write succeeds when <strong>W</strong> replicas confirm, and a read asks <strong>R</strong> replicas and takes the newest value. If <strong>R + W &gt; N</strong>, the read set and the write set must overlap in at least one node, so you see the latest write.</p>
+  <table>
+    <thead><tr><th>N, W, R</th><th>Behaviour</th></tr></thead>
+    <tbody>
+      <tr><td>3, 2, 2</td><td>Classic quorum. Tolerates one node down for both reads and writes. Strongish consistency.</td></tr>
+      <tr><td>3, 3, 1</td><td>Fast reads, but a write fails if any one node is down.</td></tr>
+      <tr><td>3, 1, 3</td><td>Fast writes, slow reads that need every node.</td></tr>
+      <tr><td>3, 1, 1</td><td>Fastest and most available, but eventually consistent: reads may be stale.</td></tr>
+    </tbody>
+  </table>
+  <p>Stale replicas are healed by <strong>read repair</strong> (fix outdated nodes noticed during a read), <strong>hinted handoff</strong> (a neighbour holds writes for a down node and delivers them later) and <strong>anti entropy</strong> using Merkle trees to compare and sync data in the background.</p>
+
+  <h3>Replication lag and what users notice</h3>
+  <p>With asynchronous replicas, a replica may be milliseconds or seconds behind. This is the Δt from your consistency notes. Classic bugs and fixes:</p>
+  <ul>
+    <li><strong>Read your own writes</strong>: you update your profile, refresh, and see the old one because the read went to a lagging replica. Fix: read the user's own data from the primary for a short window after they write, or track the write's log position and wait for a replica that has caught up.</li>
+    <li><strong>Monotonic reads</strong>: you see a new comment, refresh, and it vanishes because you hit a more stale replica. Fix: pin each user to the same replica.</li>
+  </ul>
+  <div class="callout tip"><strong>Interview tip</strong><p>Whenever you add read replicas to a diagram, immediately mention replication lag and how you will handle read your own writes. It is one of the most common follow up questions.</p></div>
+</section>
+
+<section class="topic" id="loading-orm">
+  <h2>Lazy vs eager loading, and ORMs</h2>
+  <p class="sub">How much data you pull, and when, matters as much as where it lives.</p>
+  <div class="callout note"><strong>From your notes</strong><p><strong>Lazy loading</strong> is on demand loading: everything will not be present up front, it suits normalized data. <strong>Eager loading</strong> suits denormalized data. You also sketched an <strong>ORM</strong> as a translator between a Java app and MySQL, with the remark that it has no role in optimisation.</p></div>
+  <div class="grid2">
+    <div class="card"><h4>Lazy loading</h4><p>Load a blog post now, load its comments only when the user scrolls to them. Saves work if the extra data is rarely needed, but can cause many small queries later.</p></div>
+    <div class="card"><h4>Eager loading</h4><p>Load the post and its comments in one go (one join, or one denormalized document). More data per request, far fewer round trips.</p></div>
+  </div>
+  <p>An <strong>ORM</strong> (Object Relational Mapper) such as Hibernate, SQLAlchemy, Django ORM, Prisma or Sequelize turns rows into objects and method calls into SQL. It is a huge productivity win, and your note is right that it does not optimise anything for you. In fact it can hide disasters:</p>
+  <pre><code>posts = Post.objects.all()          # 1 query
+for p in posts:
+    print(p.author.name)            # +1 query per post  → the N+1 problem
+# fix: Post.objects.select_related("author")  → a single JOIN</code></pre>
+  <div class="callout warn"><strong>Common mistake</strong><p>The N+1 query problem: lazy loading inside a loop turns one page load into hundreds of queries. Always check what SQL your ORM actually generates for hot paths.</p></div>
+</section>
+
+<section class="topic" id="storage-types">
+  <h2>Block, file and object storage</h2>
+  <p class="sub">Not everything belongs in a database. Photos, videos and backups need a different home.</p>
+  <table>
+    <thead><tr><th></th><th>Block storage</th><th>File storage</th><th>Object storage</th></tr></thead>
+    <tbody>
+      <tr><td>Mental model</td><td>A raw hard disk</td><td>A shared folder tree</td><td>A giant bucket of named blobs</td></tr>
+      <tr><td>Access</td><td>Mounted by one server, read in fixed size blocks</td><td>Paths and folders over NFS or SMB</td><td>HTTP API: PUT and GET by key</td></tr>
+      <tr><td>Speed</td><td>Lowest latency</td><td>Medium</td><td>Higher latency, enormous throughput</td></tr>
+      <tr><td>Scale and cost</td><td>Limited, pricey</td><td>Moderate</td><td>Practically unlimited, cheapest per GB</td></tr>
+      <tr><td>Examples</td><td>AWS EBS, local SSD</td><td>AWS EFS, NAS</td><td>Amazon S3, Google Cloud Storage, Azure Blob</td></tr>
+      <tr><td>Use for</td><td>Database data files, VM disks</td><td>Shared configs, legacy apps</td><td>Images, videos, backups, logs, data lakes</td></tr>
+    </tbody>
+  </table>
+  <h3>HDFS and data lakes</h3>
+  <p>HDFS (Hadoop Distributed File System) splits huge files into large blocks (128 MB by default), stores each block on several DataNodes (three copies by default), and keeps the file to block map in a NameNode. It was built for batch processing with MapReduce and Spark. Today many teams use object storage like S3 as a <strong>data lake</strong>: dump raw data cheaply in open formats like Parquet, then query it with Spark, Presto/Trino or Athena. A <strong>data warehouse</strong> (Snowflake, BigQuery, Redshift) holds cleaned, structured data for fast analytics.</p>
+  <div class="callout note"><strong>From your notes</strong><p>In the web crawler you said data is huge, so you need distributed storage like HDFS or a cloud provider, but these have slow read and write I/O, hence partitioning and caching. In the chat app you wrote that video and audio are stored in distributed file storage, HDFS or S3 cloud storage, and a link gets generated that is stored in a regular database.</p></div>
+  <h3>The standard media pattern</h3>
+  <div class="flow"><span class="box">Client</span><span class="arrow">→</span><span class="box alt">API: get presigned upload URL</span><span class="arrow">→</span><span class="box store">Upload directly to S3</span><span class="arrow">→</span><span class="box store">Save URL plus metadata in DB</span><span class="arrow">→</span><span class="box alt">Serve via CDN</span></div>
+  <p>The file bytes never pass through your application servers, so they stay light. The database row stays tiny (a URL, size, type, owner). The CDN (Phase 4) serves popular media from the edge.</p>
+  <div class="callout warn"><strong>Common mistake</strong><p>Storing images or videos as BLOB columns inside MySQL or Postgres. It bloats backups, crushes the buffer cache and makes replication slow. Put bytes in object storage, keep a pointer in the database.</p></div>
+</section>
+
+<section class="topic" id="wal-durability">
+  <h2>Write ahead logs: how durability really works</h2>
+  <p class="sub">Why a committed transaction survives a power cut a millisecond later.</p>
+  <p>Writing a changed page into the middle of a large data file is slow (random I/O), and if power fails halfway, the page is corrupted. So databases cheat cleverly: before changing the actual data, they <strong>append</strong> a description of the change to a sequential log file, and force it to disk with <code>fsync</code>. Only then do they tell you "committed". The real data pages are updated later in memory and flushed lazily.</p>
+  <div class="flow"><span class="box">Transaction commits</span><span class="arrow">→</span><span class="box store">Append to WAL and fsync</span><span class="arrow">→</span><span class="box alt">Acknowledge client</span><span class="arrow">→</span><span class="box">Update pages in buffer pool</span><span class="arrow">→</span><span class="box store">Flush pages at checkpoint</span></div>
+  <ul>
+    <li><strong>Crash recovery</strong>: on restart the database replays the log from the last checkpoint, redoing committed changes and undoing uncommitted ones. Nothing acknowledged is lost.</li>
+    <li><strong>Checkpoints</strong> periodically flush dirty pages so the log to replay stays short.</li>
+    <li><strong>Replication</strong> often just ships this same log to replicas (Postgres streaming replication, MySQL binlog). Change data capture tools like Debezium read it to stream every change into Kafka.</li>
+    <li>Names vary: WAL in PostgreSQL, redo log and binlog in MySQL, commit log in Cassandra, AOF in Redis.</li>
+  </ul>
+  <div class="callout info"><strong>Real world</strong><p>The idea "an append only log is the source of truth, everything else is derived from it" powers Kafka, event sourcing, and LSM trees. Once you see it here, you will spot it all over Phases 6 and 7.</p></div>
+  <div class="callout tip"><strong>Interview tip</strong><p>If asked "what happens if the database crashes right after commit?", answer: the commit only returned after the WAL record was fsynced, so recovery replays it. If asked "what if the whole machine's disk dies?", answer: that is why we replicate the WAL to other machines, ideally in another availability zone.</p></div>
+</section>
+
+<section class="topic" id="recap">
+  <h2>Recap and practice questions</h2>
+  <p class="sub">Say each of these out loud until it feels natural.</p>
+  <ul>
+    <li>Files gave way to DBMSs because of anomalies, redundancy, weak security and slow sequential access.</li>
+    <li>Relational databases give you structure, joins and ACID transactions; normalize the source of truth, denormalize the hot read path.</li>
+    <li>Isolation levels trade anomalies for speed; MVCC lets readers and writers coexist; use locks or version checks for contested rows.</li>
+    <li>NoSQL is a family: key value, document, wide column, columnar analytics, graph, time series and search, each for a specific data shape.</li>
+    <li>Indexes speed reads and tax writes; B trees favour reads, LSM trees favour writes.</li>
+    <li>Optimise queries, then index, then cache and replicate, and only then shard on a carefully chosen key.</li>
+    <li>Replication comes in single leader, multi leader and leaderless flavours; R + W &gt; N gives overlapping quorums; always plan for replication lag.</li>
+    <li>Media goes to object storage, its link goes in the database, and the WAL is the quiet hero of durability.</li>
+  </ul>
+
+  <details class="qa"><summary>You are designing the payments ledger for a wallet app. SQL or NoSQL, and why?</summary><div class="ans"><p>SQL, for example PostgreSQL. A transfer touches two balances and must be atomic, constraints like "balance never negative" must hold, and we need strong consistency and an auditable history. I would use an append only ledger table (double entry: every transfer writes a debit and a credit row in one transaction), idempotency keys on requests so retries do not double charge, and synchronous replication to a standby in another zone. If volume grows, shard by account id.</p></div></details>
+
+  <details class="qa"><summary>What is the difference between partitioning, sharding and replication?</summary><div class="ans"><p>Partitioning splits a big table into smaller pieces, often on the same machine. Sharding is partitioning where the pieces live on different machines, so each machine holds a <em>different</em> subset of the data; it scales writes and storage. Replication keeps <em>the same</em> data on several machines; it gives availability, durability and read scaling. Real systems combine them: each shard is itself replicated.</p></div></details>
+
+  <details class="qa"><summary>How would you choose a shard key for a chat application's messages table?</summary><div class="ans"><p>Use <code>chat_id</code> (or conversation id) as the partition key and a time ordered message id as the clustering key. The dominant query is "latest N messages in this chat", which then hits one shard and reads sequentially. For extremely large group chats, add a time bucket to the partition key (<code>chat_id, month</code>) so partitions stay bounded in size.</p></div></details>
+
+  <details class="qa"><summary>A celebrity posts and one shard melts. What do you do?</summary><div class="ans"><p>That is a hot key. Cache the post in Redis and at the CDN so most reads never reach the database, add more read replicas for that shard, and for write heavy counters like likes, salt the key into several sub keys across shards and aggregate them (or batch increments asynchronously). At the product level, fan out celebrity posts on read rather than on write.</p></div></details>
+
+  <details class="qa"><summary>Why does adding indexes slow down writes? When would you avoid an index?</summary><div class="ans"><p>Every index is a separate sorted structure. Each insert, update or delete must update every relevant index too, causing extra I/O, possible page splits in B trees, and more WAL. Avoid indexes on write heavy tables with few reads (like raw event logs), on low cardinality columns (a boolean flag), and on columns that never appear in WHERE, JOIN or ORDER BY clauses.</p></div></details>
+
+  <details class="qa"><summary>Compare B trees and LSM trees. Which would you choose for storing driver location pings?</summary><div class="ans"><p>B trees update fixed pages in place: predictable, fast reads, but random writes. LSM trees buffer writes in memory, flush them as sorted immutable files and merge them in the background: very fast sequential writes, but reads may check several files (mitigated by bloom filters) and compaction uses extra I/O. Location pings are extremely write heavy and mostly appended, so an LSM based store like Cassandra fits well, with the latest location also kept in Redis for real time matching.</p></div></details>
+
+  <details class="qa"><summary>Explain R + W &gt; N with a concrete example.</summary><div class="ans"><p>With N = 3 replicas, W = 2 and R = 2: a write is acknowledged once two replicas have it, and a read asks two replicas. Since 2 + 2 = 4 &gt; 3, any two replicas you read from must include at least one that saw the latest write, so the read can return it (by picking the newest version). The cluster tolerates one replica being down for both reads and writes. Setting W = 1, R = 1 is faster but can return stale data.</p></div></details>
+
+  <details class="qa"><summary>A user updates their profile picture, refreshes, and sees the old one. What happened and how do you fix it?</summary><div class="ans"><p>The write went to the primary, but the read went to an asynchronous replica that had not caught up yet (replication lag). This breaks "read your own writes". Fixes: route a user's reads of their own data to the primary for a short window after they write, or remember the log position of their write and only read from replicas that have reached it, or update the client side cache optimistically. Also check that the CDN or cache was invalidated.</p></div></details>
+
+  <details class="qa"><summary>How would you store images and videos in a chat application?</summary><div class="ans"><p>The client asks the API for a presigned upload URL and uploads the bytes directly to object storage like S3. The message row stores only the object key, type, size and maybe a thumbnail key. Thumbnails and transcoding happen asynchronously via a queue. Recipients download through a CDN using short lived signed URLs. Never store the bytes in the relational or wide column database.</p></div></details>
+
+  <details class="qa"><summary>Two users try to book the last seat at the same moment. How does the database stop a double booking?</summary><div class="ans"><p>Use a transaction with a row lock (<code>SELECT ... FOR UPDATE</code> on the seat), or an atomic conditional update such as <code>UPDATE seats SET status = 'HELD' WHERE id = ? AND status = 'FREE'</code> and check that exactly one row changed, or optimistic locking with a version column. A unique constraint on (show_id, seat_id) in the bookings table is a solid last line of defence. Add an expiring hold so a user who abandons payment releases the seat.</p></div></details>
+
+  <details class="qa"><summary>When is denormalization the right call?</summary><div class="ans"><p>When a read path is hot, latency sensitive and would otherwise need expensive joins, especially across shards, and when the duplicated data changes rarely or slight staleness is acceptable. Examples: storing author name on a feed item, precomputed counts of likes, a materialized "orders per day" table. Keep a normalized source of truth and update the copies via events or background jobs.</p></div></details>
+
+  <details class="qa"><summary>The database server loses power one millisecond after replying "committed". Is the data safe?</summary><div class="ans"><p>Yes, provided durability is configured properly. The commit was acknowledged only after its record was appended to the write ahead log and fsynced to disk. On restart, recovery replays the WAL from the last checkpoint, redoing committed transactions and rolling back incomplete ones. To survive losing the disk itself, the WAL is also streamed to replicas, ideally synchronously to at least one in another availability zone.</p></div></details>
+</section>
+
+</main>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>

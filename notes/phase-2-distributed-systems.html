@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phase 2 · Distributed Systems Core</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/viz.js"></script>
+</head>
+<body data-phase="2">
+<div class="layout">
+<nav class="toc"></nav>
+<main>
+
+<div class="hero">
+  <div class="kicker">Phase 2 of 9 · Beginner to Intermediate</div>
+  <h1>Distributed Systems Core</h1>
+  <p>One machine is simple and comfortable, until the data and traffic outgrow it. This phase is about what happens when you spread work across many machines: how you scale, why you replicate, what consistency really means, and how CAP forces you to make honest trade offs.</p>
+  <div class="meta"><span>~55 min read</span><span>12 topics</span><span>Covers notes pages 6 to 12 and 16</span></div>
+</div>
+
+<section class="topic" id="why-distributed">
+  <h2>Why data outgrew a single machine</h2>
+  <p class="sub">The three Vs, and the moment one computer stops being enough.</p>
+
+  <p>All data eventually needs two things: <strong>storage</strong> (handled by databases) and <strong>computation</strong> (handled by programs written in some language). For decades both lived happily on a single machine. Then the internet happened, and the data we create started exploding along three axes:</p>
+
+  <div class="grid2">
+    <div class="card"><h4>Volume</h4><p>How much data. Billions of users, trillions of events, petabytes of logs.</p></div>
+    <div class="card"><h4>Velocity</h4><p>How fast it arrives. Hundreds of thousands of writes per second, location pings every few seconds.</p></div>
+    <div class="card"><h4>Veracity</h4><p>How messy and uncertain it is. Duplicates, missing fields, conflicting sources.</p></div>
+  </div>
+
+  <p>When data gets this complex, a single machine hits limits on disk, RAM, CPU and network card, and it becomes a single point of failure. The answer is to store data on <em>multiple</em> machines that share the work and talk over a network.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"When one machine stops being enough",
+ "hint":"Pick a scenario",
+ "width":640,"height":290,
+ "intro":"Pick a scenario above, or press <b>Play</b> to watch a single server meet the internet.",
+ "nodes":[
+  {"id":"u","shape":"user","x":70,"y":135,"label":"Users"},
+  {"id":"m","x":280,"y":145,"label":"Single machine","sub":"storage and compute","w":150},
+  {"id":"n1","x":520,"y":60,"label":"Node 1","sub":"shard A","tone":"green","hidden":true},
+  {"id":"n2","x":520,"y":145,"label":"Node 2","sub":"shard B","tone":"green","hidden":true},
+  {"id":"n3","x":520,"y":230,"label":"Node 3","sub":"shard C","tone":"green","hidden":true}
+ ],
+ "edges":[
+  {"from":"u","to":"m"},
+  {"from":"m","to":"n1"},
+  {"from":"m","to":"n2"},
+  {"from":"m","to":"n3"}
+ ],
+ "scenarios":[
+  {"label":"A quiet day","steps":[
+   {"caption":"Requests trickle in. One machine stores the data <b>and</b> runs the code, and it is perfectly comfortable.",
+    "set":{"m":{"badge":"CPU 20%","badgeTone":"green"}},
+    "packets":[{"from":"u","to":"m","count":3,"gap":450}]},
+   {"caption":"Every request gets a quick answer. Simple, cheap and easy to reason about.",
+    "packets":[{"from":"m","to":"u","label":"ok","tone":"green","count":3,"gap":450}]}
+  ]},
+  {"label":"Volume and velocity spike","steps":[
+   {"caption":"Users and events explode: far more <b>volume</b> and far more requests per second (<b>velocity</b>) than before.",
+    "set":{"m":{"badge":"CPU 95%","badgeTone":"amber","sub":"disk 90% full"}},
+    "packets":[{"from":"u","to":"m","count":8,"gap":150,"dur":800}]},
+   {"caption":"CPU, RAM, disk and the network card all max out. New requests queue up and some simply time out.",
+    "set":{"m":{"tone":"red","badge":"CPU 100%","sub":"disk full"}},
+    "packets":[{"from":"u","to":"m","count":6,"gap":160,"dur":800,"lost":true,"tone":"red"}]},
+   {"caption":"Buying a bigger box helps for a while, but there is a ceiling on how big one machine can get.",
+    "set":{"m":{"sub":"at the hardware ceiling"}}}
+  ]},
+  {"label":"The machine dies","steps":[
+   {"caption":"Everything lives on one box. Then a disk fails.",
+    "set":{"m":{"down":true,"sub":"disk failed"}}},
+   {"caption":"Every single request now fails. One machine is a <b>single point of failure</b>.",
+    "packets":[{"from":"u","to":"m","count":4,"gap":250,"lost":true,"tone":"red"}]}
+  ]},
+  {"label":"Spread across a cluster","steps":[
+   {"caption":"Split the data across several machines that talk over a network. The front machine becomes a router.",
+    "set":{"m":{"label":"Router","sub":"finds the right node","tone":"blue"},"n1":{"hidden":false},"n2":{"hidden":false},"n3":{"hidden":false}}},
+   {"caption":"Each request goes to the node that owns its data, so storage and compute are shared out.",
+    "packets":[{"from":"u","to":"m","count":3,"gap":300},{"from":"m","to":"n1","delay":1000,"tone":"green"},{"from":"m","to":"n2","delay":1300,"tone":"green"},{"from":"m","to":"n3","delay":1600,"tone":"green"}]},
+   {"caption":"If node 2 dies, only shard B is affected, and replication (coming up soon) covers even that.",
+    "set":{"n2":{"down":true}},
+    "packets":[{"from":"m","to":"n1","tone":"green"},{"from":"m","to":"n3","tone":"green","delay":300}]}
+  ]}
+ ]
+}
+</script></div>
+
+  <div class="callout note"><strong>From your notes</strong><p>Data goes to storage (databases) and computation (programming languages). The data we create is high in volume, velocity and veracity, so it is becoming utterly complex. Initially data was stored and computed by a single machine, but it's getting more complex day by day.</p></div>
+</section>
+
+<section class="topic" id="distributed-system">
+  <h2>What a distributed system is</h2>
+  <p class="sub">Many machines, one illusion.</p>
+
+  <p>Think of a large restaurant kitchen. A customer sees one restaurant and gets one meal. Behind the door there are a dozen cooks, each at a station, passing plates around. That is a distributed system: <strong>many independent computers that coordinate over a network and appear to the user as a single coherent system</strong>.</p>
+  <p>The group of machines working together is called a <strong>cluster</strong>, and each machine in it is a <strong>node</strong>.</p>
+
+  <figure class="svg">
+    <svg viewBox="0 0 700 220" role="img" aria-label="A user talks to what looks like one system that is actually a cluster of nodes">
+      <g style="font-size:13px">
+        <circle cx="60" cy="110" r="18" style="fill:var(--brand-soft);stroke:var(--brand);stroke-width:2"/>
+        <text x="60" y="150" text-anchor="middle" style="fill:var(--ink)">User</text>
+        <path d="M82 110 H190" style="stroke:var(--muted);stroke-width:2" marker-end="url(#b1)"/>
+        <rect x="200" y="20" width="470" height="180" rx="18" style="fill:none;stroke:var(--brand);stroke-width:2;stroke-dasharray:6 5"/>
+        <text x="435" y="42" text-anchor="middle" style="fill:var(--brand-ink);font-weight:700">Looks like one system · actually a cluster</text>
+        <g style="fill:var(--green-soft);stroke:var(--green);stroke-width:2">
+          <rect x="235" y="70" width="80" height="44" rx="8"/><rect x="395" y="60" width="80" height="44" rx="8"/><rect x="555" y="70" width="80" height="44" rx="8"/>
+          <rect x="315" y="140" width="80" height="44" rx="8"/><rect x="475" y="140" width="80" height="44" rx="8"/>
+        </g>
+        <g style="fill:var(--green);font-weight:700" text-anchor="middle">
+          <text x="275" y="97">Node 1</text><text x="435" y="87">Node 2</text><text x="595" y="97">Node 3</text><text x="355" y="167">Node 4</text><text x="515" y="167">Node 5</text>
+        </g>
+        <g style="stroke:var(--muted);stroke-width:1.5;stroke-dasharray:3 3">
+          <line x1="315" y1="88" x2="395" y2="82"/><line x1="475" y1="82" x2="555" y2="88"/><line x1="275" y1="114" x2="335" y2="140"/><line x1="595" y1="114" x2="535" y2="140"/><line x1="395" y1="162" x2="475" y2="162"/>
+        </g>
+      </g>
+      <defs><marker id="b1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker></defs>
+    </svg>
+    <figcaption>Dashed lines are network links. They can, and will, fail.</figcaption>
+  </figure>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"Many machines, one illusion",
+ "hint":"Try each scenario",
+ "width":640,"height":300,
+ "intro":"The user only ever talks to the front door. Pick a scenario to see what happens behind it.",
+ "zones":[{"x":150,"y":18,"w":475,"h":266,"label":"Looks like one system","tone":"brand"}],
+ "nodes":[
+  {"id":"u","shape":"user","x":65,"y":140,"label":"User"},
+  {"id":"n1","x":250,"y":150,"label":"Node 1","sub":"front door"},
+  {"id":"n2","x":420,"y":78,"label":"Node 2","sub":"has your data","tone":"green"},
+  {"id":"n3","x":420,"y":222,"label":"Node 3","sub":"replica","tone":"green"},
+  {"id":"n4","x":555,"y":150,"label":"Node 4","sub":"replica","tone":"green","w":100}
+ ],
+ "edges":[
+  {"from":"u","to":"n1"},
+  {"from":"n1","to":"n2","dashed":true},
+  {"from":"n1","to":"n3","dashed":true},
+  {"from":"n2","to":"n4","dashed":true,"arrow":false},
+  {"from":"n3","to":"n4","dashed":true,"arrow":false}
+ ],
+ "scenarios":[
+  {"label":"A normal request","steps":[
+   {"caption":"The user sends a request to what looks like a single system.",
+    "packets":[{"from":"u","to":"n1","label":"GET"}]},
+   {"caption":"Node 1 asks node 2, which holds the data, over the network.",
+    "packets":[{"from":"n1","to":"n2","label":"lookup"},{"from":"n2","to":"n1","label":"data","tone":"green","delay":1100}]},
+   {"caption":"One answer comes back. Which machines helped is completely invisible to the user.",
+    "packets":[{"from":"n1","to":"u","label":"reply","tone":"green"}]}
+  ]},
+  {"label":"A node crashes","steps":[
+   {"caption":"Commodity hardware fails often. Node 2 just died.",
+    "set":{"n2":{"down":true}}},
+   {"caption":"Node 1 tries node 2 and gets nothing back.",
+    "packets":[{"from":"u","to":"n1","label":"GET"},{"from":"n1","to":"n2","label":"lookup","delay":1000,"lost":true,"tone":"red"}]},
+   {"caption":"So it asks a replica instead.",
+    "packets":[{"from":"n1","to":"n3","label":"lookup"},{"from":"n3","to":"n1","label":"data","tone":"green","delay":1100}]},
+   {"caption":"The user still gets an answer. <b>Failure is normal</b>, so the design expects it.",
+    "packets":[{"from":"n1","to":"u","label":"reply","tone":"green"}]}
+  ]},
+  {"label":"The network drops a message","steps":[
+   {"caption":"A request arrives at the front door.",
+    "packets":[{"from":"u","to":"n1","label":"GET"}]},
+   {"caption":"The lookup vanishes on the network. Node 1 cannot tell whether node 2 is dead or just slow.",
+    "set":{"n1":{"badge":"waiting","badgeTone":"amber"}},
+    "packets":[{"from":"n1","to":"n2","label":"lookup","lost":true,"tone":"red"}]},
+   {"caption":"After a timeout, node 1 retries, and this time it works.",
+    "set":{"n1":{"badge":"retry"}},
+    "packets":[{"from":"n1","to":"n2","label":"retry"},{"from":"n2","to":"n1","label":"data","tone":"green","delay":1100}],
+    "then":{"n1":{"badge":""}}},
+   {"caption":"The user just sees a slightly slower reply. Timeouts and retries hide an unreliable network.",
+    "packets":[{"from":"n1","to":"u","label":"reply","tone":"green"}]}
+  ]}
+ ]
+}
+</script></div>
+
+  <h3>The two guiding principles</h3>
+  <ol>
+    <li><strong>Multiple machines, built from commodity hardware.</strong> Cheap, standard servers instead of one expensive super machine. Cheap hardware fails often, so the software must expect failure.</li>
+    <li><strong>The machines are connected over a network.</strong> And the network is an unreliable thing: packets get delayed, dropped, duplicated or reordered.</li>
+  </ol>
+  <p>Put those together and you get the core mindset of distributed systems: <em>failure is normal, not exceptional</em>. With 10,000 servers, something is broken every single day.</p>
+
+  <div class="callout note"><strong>From your notes</strong><p>Instead of a single machine, when data is stored in multiple machines to distribute work and storage, all connected over a network, the arrangement is called a distributed system. For the end user it seems as if they're interacting with one machine, but internally data is distributed. The group is called a cluster. You also noted the two guiding principles: commodity hardware (cheap, so the probability of failure is high) and machines connected over a network (which is unreliable).</p></div>
+</section>
+
+<section class="topic" id="vertical-scaling">
+  <h2>Vertical scaling</h2>
+  <p class="sub">Buy a bigger machine. Simple, intuitive, and eventually a dead end.</p>
+
+  <p>Your laptop is slow, so you add more RAM and a faster CPU. That's vertical scaling, or <strong>scaling up</strong>: increasing the size and configuration of a single machine to absorb more load. It's the intuitive first move and needs no code changes.</p>
+
+  <figure class="svg">
+    <svg viewBox="0 0 640 280" role="img" aria-label="Performance versus cost curve flattening out">
+      <g style="font-size:13px">
+        <line x1="70" y1="240" x2="600" y2="240" style="stroke:var(--ink);stroke-width:2"/>
+        <line x1="70" y1="240" x2="70" y2="30" style="stroke:var(--ink);stroke-width:2"/>
+        <text x="335" y="270" text-anchor="middle" style="fill:var(--ink)">Cost →</text>
+        <text x="30" y="135" text-anchor="middle" transform="rotate(-90 30 135)" style="fill:var(--ink)">Performance →</text>
+        <path d="M70 240 C 170 130, 250 80, 360 66 S 540 54, 590 52" style="fill:none;stroke:var(--brand);stroke-width:3"/>
+        <path d="M70 240 L 300 50" style="fill:none;stroke:var(--muted);stroke-width:1.5;stroke-dasharray:5 5"/>
+        <text x="175" y="170" style="fill:var(--green);font-weight:700">ΔP ∝ ΔC</text>
+        <text x="150" y="188" style="fill:var(--muted);font-size:12px">early on, money buys speed</text>
+        <text x="440" y="90" style="fill:var(--red);font-weight:700">ΔP ≪ ΔC</text>
+        <text x="410" y="108" style="fill:var(--muted);font-size:12px">later, huge cost, tiny gain</text>
+        <text x="250" y="44" style="fill:var(--muted);font-size:12px">ideal linear scaling</text>
+      </g>
+    </svg>
+    <figcaption>Diminishing returns: doubling the price of a server does not double its performance at the high end.</figcaption>
+  </figure>
+
+  <div class="viz" data-viz="scalecost"><script type="application/json">
+{"title":"Scale up or scale out: what does it cost?","hint":"Drag the traffic slider"}
+</script></div>
+
+  <h3>Challenges</h3>
+  <ul>
+    <li><strong>Diminishing returns.</strong> Early upgrades are cheap and effective. Top end machines cost exponentially more for small gains.</li>
+    <li><strong>Single point of failure.</strong> If that one beefy box dies, everything dies, and all the expertise and money poured into it goes down with it.</li>
+    <li><strong>Hardware ceiling.</strong> There is a largest machine you can buy. Once you hit it, performance stagnates.</li>
+    <li><strong>Downtime.</strong> Upgrading usually means stopping the machine.</li>
+  </ul>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"Life with one big server",
+ "hint":"Pick a scenario",
+ "width":640,"height":240,
+ "nodes":[
+  {"id":"u","shape":"user","x":80,"y":110,"label":"Users"},
+  {"id":"s","x":380,"y":120,"label":"Server","sub":"8 cores · 32 GB","w":160}
+ ],
+ "edges":[{"from":"u","to":"s","both":true}],
+ "scenarios":[
+  {"label":"Upgrade day","steps":[
+   {"caption":"Traffic keeps growing and the server is running hot.",
+    "set":{"s":{"badge":"CPU 90%","badgeTone":"amber"}},
+    "packets":[{"from":"u","to":"s","count":6,"gap":200,"dur":800}]},
+   {"caption":"To add CPU and RAM you usually power it off. During the upgrade, every request fails: that is <b>downtime</b>.",
+    "set":{"s":{"down":true,"sub":"upgrading","badge":"downtime"}},
+    "packets":[{"from":"u","to":"s","count":4,"gap":250,"lost":true,"tone":"red"}]},
+   {"caption":"It comes back bigger and handles the load. No code changed at all, which is the real charm of scaling up.",
+    "set":{"s":{"down":false,"sub":"32 cores · 256 GB","tone":"green","badge":"bigger","badgeTone":"green"}},
+    "packets":[{"from":"u","to":"s","count":6,"gap":200,"dur":800},{"from":"s","to":"u","label":"ok","tone":"green","count":6,"gap":200,"dur":800,"delay":900}]}
+  ]},
+  {"label":"The big box fails","steps":[
+   {"caption":"All your money and expertise is concentrated in one powerful machine.",
+    "set":{"s":{"sub":"64 cores · 1 TB","badge":"$$$"}},
+    "packets":[{"from":"u","to":"s","count":3,"gap":300},{"from":"s","to":"u","label":"ok","tone":"green","count":3,"gap":300,"delay":1000}]},
+   {"caption":"A power supply dies. There is no second machine, so the whole product is down until it is repaired.",
+    "set":{"s":{"down":true,"sub":"power supply died"}},
+    "packets":[{"from":"u","to":"s","count":5,"gap":220,"lost":true,"tone":"red"}]},
+   {"caption":"That is the single point of failure problem. Even if you stay vertical, keep a standby replica ready to take over."}
+  ]}
+ ]
+}
+</script></div>
+
+  <div class="callout note"><strong>From your notes</strong><p>Vertical scaling is increasing the size and configuration of a machine more and more, the intuitive solution, done to compensate the load coming on the system, and it involves some downtime. Challenges: performance per cost drops (ΔP ∝ ΔC at first, then ΔP ≪ ΔC), the single machine becomes a single point of failure, and hardware limitations lead to stagnant performance. Because of these, distributed systems come in.</p></div>
+
+  <div class="callout tip"><strong>Interview tip</strong><p>Don't dismiss vertical scaling. A single modern server with 64 cores and 1 TB of RAM handles a lot. Saying "we can start vertical for the database and move to sharding when we cross X writes per second" shows maturity. Stack Overflow famously ran on a handful of big servers for years.</p></div>
+</section>
+
+<section class="topic" id="horizontal-scaling">
+  <h2>Horizontal scaling</h2>
+  <p class="sub">Add more machines instead of bigger ones. This is the heart of distributed systems.</p>
+
+  <p>Instead of one giant cook, you hire more cooks. Horizontal scaling, or <strong>scaling out</strong>, adds more machines to a pool. When load goes up you add nodes, when it drops you remove them. This elasticity is exactly what cloud autoscaling gives you.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"Scaling out, live",
+ "hint":"Pick a scenario",
+ "width":640,"height":320,
+ "nodes":[
+  {"id":"u","shape":"user","x":70,"y":150,"label":"Users"},
+  {"id":"lb","x":250,"y":161,"label":"Load balancer","w":136,"tone":"blue"},
+  {"id":"s4","x":500,"y":45,"label":"Server 4","tone":"green","hidden":true},
+  {"id":"s1","x":500,"y":103,"label":"Server 1","tone":"green"},
+  {"id":"s2","x":500,"y":161,"label":"Server 2","tone":"green"},
+  {"id":"s3","x":500,"y":219,"label":"Server 3","tone":"green"},
+  {"id":"s5","x":500,"y":277,"label":"Server 5","tone":"green","hidden":true}
+ ],
+ "edges":[
+  {"from":"u","to":"lb"},
+  {"from":"lb","to":"s1"},{"from":"lb","to":"s2"},{"from":"lb","to":"s3"},
+  {"from":"lb","to":"s4"},{"from":"lb","to":"s5"}
+ ],
+ "scenarios":[
+  {"label":"Load rises: add nodes","steps":[
+   {"caption":"Three servers share the traffic behind a load balancer.",
+    "packets":[{"from":"u","to":"lb","count":3,"gap":300},{"from":"lb","to":"s1","delay":1000},{"from":"lb","to":"s2","delay":1300},{"from":"lb","to":"s3","delay":1600}]},
+   {"caption":"Traffic doubles. Every server is busy and latency starts creeping up.",
+    "set":{"s1":{"badge":"busy","badgeTone":"amber"},"s2":{"badge":"busy","badgeTone":"amber"},"s3":{"badge":"busy","badgeTone":"amber"}},
+    "packets":[{"from":"u","to":"lb","count":6,"gap":150,"dur":700},{"from":"lb","to":"s1","delay":800,"count":2,"gap":300,"dur":700},{"from":"lb","to":"s2","delay":900,"count":2,"gap":300,"dur":700},{"from":"lb","to":"s3","delay":1000,"count":2,"gap":300,"dur":700}]},
+   {"caption":"Autoscaling adds two more servers while everything keeps running. No downtime.",
+    "set":{"s4":{"hidden":false,"badge":"new"},"s5":{"hidden":false,"badge":"new"}},
+    "then":{"s1":{"badge":""},"s2":{"badge":""},"s3":{"badge":""}},
+    "packets":[{"from":"lb","to":"s4","tone":"green"},{"from":"lb","to":"s5","tone":"green","delay":200}]},
+   {"caption":"Now five servers split the same traffic and each one is comfortable again. Cost grows roughly in a straight line.",
+    "packets":[{"from":"lb","to":"s4"},{"from":"lb","to":"s1","delay":150},{"from":"lb","to":"s2","delay":300},{"from":"lb","to":"s3","delay":450},{"from":"lb","to":"s5","delay":600}]}
+  ]},
+  {"label":"A server dies","steps":[
+   {"caption":"Normal traffic, spread over three servers.",
+    "packets":[{"from":"lb","to":"s1"},{"from":"lb","to":"s2","delay":200},{"from":"lb","to":"s3","delay":400}]},
+   {"caption":"Server 2 crashes. The health check notices and the load balancer stops sending it traffic.",
+    "set":{"s2":{"down":true}},
+    "edgeSet":{"lb>s2":{"dashed":true,"tone":"red"}}},
+   {"caption":"You lose a third of capacity, not the whole product. Compare that with the single big box.",
+    "packets":[{"from":"u","to":"lb","count":2,"gap":300},{"from":"lb","to":"s1","delay":1000},{"from":"lb","to":"s3","delay":1300}]}
+  ]},
+  {"label":"Load drops: scale in","steps":[
+   {"caption":"Night time. Traffic falls to a trickle.",
+    "packets":[{"from":"u","to":"lb"},{"from":"lb","to":"s1","delay":1000}]},
+   {"caption":"Autoscaling drains server 3, letting its last requests finish.",
+    "set":{"s3":{"dim":true,"badge":"draining","badgeTone":"amber"}}},
+   {"caption":"Then removes it, so you stop paying for idle hardware. That elasticity is the heart of horizontal scaling.",
+    "set":{"s3":{"hidden":true}},
+    "packets":[{"from":"lb","to":"s1"},{"from":"lb","to":"s2","delay":300}]}
+  ]}
+ ]
+}
+</script></div>
+
+  <table>
+    <thead><tr><th></th><th>Vertical (scale up)</th><th>Horizontal (scale out)</th></tr></thead>
+    <tbody>
+      <tr><td>How</td><td>Bigger CPU, RAM, disk on one machine</td><td>More machines behind a load balancer</td></tr>
+      <tr><td>Limit</td><td>Largest machine available</td><td>Practically unlimited</td></tr>
+      <tr><td>Failure impact</td><td>Total outage (SPOF)</td><td>Lose a fraction of capacity</td></tr>
+      <tr><td>Complexity</td><td>Low, no code change</td><td>High: load balancing, data partitioning, consistency</td></tr>
+      <tr><td>Cost curve</td><td>Grows steeply at the top end</td><td>Roughly linear with commodity hardware</td></tr>
+      <tr><td>Downtime to scale</td><td>Usually yes</td><td>No, add nodes live</td></tr>
+    </tbody>
+  </table>
+
+  <h3>What makes it hard</h3>
+  <ul>
+    <li><strong>Network partitioning</strong>: some nodes get cut off from others.</li>
+    <li><strong>Cheap hardware</strong>: nodes crash, disks die.</li>
+    <li><strong>Unreliable communication</strong>: messages are slow, lost or duplicated.</li>
+  </ul>
+  <p>The first line of defence is <strong>replication</strong>, which we cover next. Horizontal scaling also works best when your app servers are <em>stateless</em> (any server can handle any request), something you'll revisit in Phase 3.</p>
+
+  <div class="callout note"><strong>From your notes</strong><p>Horizontal scaling is referred to as the centre of distributed systems. It uses multiple machines, and if more load comes, machines can be added, and with less load, machines can be taken down. Distributed systems help achieve horizontal scaling. Challenges: network partitioning, cheap hardware and unreliable communication, with the fix being replication.</p></div>
+</section>
+
+<section class="topic" id="fallacies">
+  <h2>The eight fallacies of distributed computing</h2>
+  <p class="sub">False assumptions that have broken more systems than any bug.</p>
+
+  <p>Back in the 1990s engineers at Sun Microsystems wrote down the assumptions newcomers make about networks. Every single one is false, and each one maps to a design technique you'll learn in this roadmap.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"The network misbehaves",
+ "hint":"Pick a failure",
+ "width":640,"height":280,
+ "intro":"Two services talk across a real network. Pick a failure above and watch what really happens.",
+ "zones":[{"x":205,"y":20,"w":230,"h":240,"label":"The network","tone":"muted"}],
+ "nodes":[
+  {"id":"a","x":105,"y":140,"label":"Order service","w":130},
+  {"id":"b","x":540,"y":140,"label":"Payment service","w":140,"tone":"green"}
+ ],
+ "edges":[
+  {"from":"a","to":"b","curve":-45},
+  {"from":"b","to":"a","curve":-45}
+ ],
+ "scenarios":[
+  {"label":"Lost request","steps":[
+   {"caption":"Order service asks payment service to charge $10. The packet is dropped somewhere along the way. <b>Fallacy 1: the network is reliable.</b>",
+    "set":{"a":{"badge":"waiting","badgeTone":"amber"}},
+    "packets":[{"from":"a","to":"b","label":"charge $10","lost":true,"tone":"red"}]},
+   {"caption":"No reply ever comes. After a timeout, it retries with backoff.",
+    "set":{"a":{"badge":"retry"}},
+    "packets":[{"from":"a","to":"b","label":"retry","then":{"b":{"badge":"charged 1×"}}}],
+    "then":{"b":{"badge":"charged 1×"}}},
+   {"caption":"This time it gets through and the acknowledgement comes back.",
+    "packets":[{"from":"b","to":"a","label":"ok","tone":"green"}],
+    "then":{"a":{"badge":"done","badgeTone":"green"}}}
+  ]},
+  {"label":"Lost reply, duplicate","steps":[
+   {"caption":"The request carries an <b>idempotency key</b>, k42. Payment charges the card.",
+    "packets":[{"from":"a","to":"b","label":"charge k42","then":{"b":{"badge":"charged 1×"}}}],
+    "then":{"b":{"badge":"charged 1×"}}},
+   {"caption":"The charge succeeds, but the reply is lost on the way back.",
+    "set":{"a":{"badge":"waiting","badgeTone":"amber"}},
+    "packets":[{"from":"b","to":"a","label":"ok","lost":true,"tone":"red"}]},
+   {"caption":"Order service cannot tell what happened, so it retries with the <b>same</b> key.",
+    "packets":[{"from":"a","to":"b","label":"retry k42","then":{"b":{"badge":"still 1×","badgeTone":"green"}}}],
+    "then":{"b":{"badge":"still 1×","badgeTone":"green"}}},
+   {"caption":"Payment has seen k42 before, skips the charge and just replies ok. Without the key, the customer would pay twice.",
+    "packets":[{"from":"b","to":"a","label":"ok","tone":"green"}],
+    "then":{"a":{"badge":"done","badgeTone":"green"}}}
+  ]},
+  {"label":"Latency is not zero","steps":[
+   {"caption":"A call that feels instant on your laptop crosses real distance in production. <b>Fallacy 2.</b>",
+    "packets":[{"from":"a","to":"b","label":"request","dur":2600}]},
+   {"caption":"And the reply pays the same toll again. Batch calls, cache, and keep chatty services close together.",
+    "packets":[{"from":"b","to":"a","label":"reply","tone":"green","dur":2600}]}
+  ]},
+  {"label":"Reordered messages","steps":[
+   {"caption":"Two updates are sent in order: first set price to 1, then set price to 2.",
+    "set":{"b":{"sub":"price = 0"}},
+    "packets":[{"from":"a","to":"b","label":"set 1","dur":2800,"then":{"b":{"sub":"price = 1","tone":"red","badge":"wrong!"}}},{"from":"a","to":"b","label":"set 2","delay":350,"dur":1000,"tone":"blue","then":{"b":{"sub":"price = 2"}}}],
+    "then":{"b":{"sub":"price = 1","tone":"red","badge":"wrong!"}}},
+   {"caption":"Set 2 took a faster route and arrived first, so the older set 1 overwrote it. Fix: attach version or sequence numbers and ignore anything older."}
+  ]},
+  {"label":"Network partition","steps":[
+   {"caption":"The link between them breaks. Both services are still up and running.",
+    "edgeSet":{"a>b":{"tone":"red","dashed":true,"label":"partition"},"b>a":{"tone":"red","dashed":true}}},
+   {"caption":"Messages in both directions simply vanish.",
+    "packets":[{"from":"a","to":"b","label":"charge","lost":true,"tone":"red"},{"from":"b","to":"a","label":"event","lost":true,"tone":"red","delay":500}]},
+   {"caption":"From the inside, a partitioned peer looks exactly like a dead one. That ambiguity is what the CAP theorem is about.",
+    "set":{"a":{"badge":"is it dead?","badgeTone":"red"},"b":{"badge":"is it dead?","badgeTone":"red"}}}
+  ]}
+ ]
+}
+</script></div>
+  <table>
+    <thead><tr><th>#</th><th>Fallacy</th><th>Reality and what you do about it</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>The network is reliable</td><td>Packets drop. Use retries with backoff, idempotent APIs, acknowledgements.</td></tr>
+      <tr><td>2</td><td>Latency is zero</td><td>Every hop costs time. Batch calls, cache, co locate services.</td></tr>
+      <tr><td>3</td><td>Bandwidth is infinite</td><td>Compress payloads, paginate, avoid shipping huge blobs.</td></tr>
+      <tr><td>4</td><td>The network is secure</td><td>Encrypt with TLS, authenticate every service call.</td></tr>
+      <tr><td>5</td><td>Topology doesn't change</td><td>Servers come and go. Use service discovery and health checks.</td></tr>
+      <tr><td>6</td><td>There is one administrator</td><td>Many teams and vendors. Design clear contracts and versioning.</td></tr>
+      <tr><td>7</td><td>Transport cost is zero</td><td>Cross zone and cross region traffic is billed. Keep chatty traffic local.</td></tr>
+      <tr><td>8</td><td>The network is homogeneous</td><td>Different hardware, protocols, clients. Use standard protocols.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout tip"><strong>Interview tip</strong><p>Dropping a line like "since the network isn't reliable, I'll make this write idempotent so retries are safe" signals real distributed systems thinking.</p></div>
+</section>
+
+<section class="topic" id="replication">
+  <h2>Replication</h2>
+  <p class="sub">Keep copies of the same data on multiple machines so a failure doesn't lose it.</p>
+
+  <p>Replication means storing the <strong>same data on multiple machines</strong>. It's like keeping important documents both at home and in a bank locker. If one place floods, the other still has them.</p>
+
+  <h3>Why replicate</h3>
+  <div class="grid2">
+    <div class="card"><h4>Fault tolerance</h4><p>If a node dies or is partitioned away, another copy still serves the data.</p></div>
+    <div class="card"><h4>Read scaling</h4><p>Many replicas can serve reads in parallel.</p></div>
+    <div class="card"><h4>Lower latency</h4><p>Put a replica close to users in each region.</p></div>
+  </div>
+
+  <h3>How copies get updated</h3>
+  <table>
+    <thead><tr><th>Mode</th><th>How it works</th><th>Pros</th><th>Cons</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Synchronous</strong></td><td>Leader waits for replicas to confirm before telling the client "done".</td><td>No data loss, replicas always current</td><td>Slow writes; one slow replica stalls everyone</td></tr>
+      <tr><td><strong>Asynchronous</strong></td><td>Leader confirms immediately, ships changes to replicas in the background.</td><td>Fast writes, high availability</td><td>Replicas lag; recent writes can be lost if the leader dies</td></tr>
+      <tr><td><strong>Semi synchronous</strong></td><td>Wait for at least one replica (or a quorum), the rest are async.</td><td>Good balance of durability and speed</td><td>More moving parts</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Synchronous","text":"The leader waits for every replica before saying done. Safe, but as slow as the slowest copy.","viz":"flow","opts":{
+  "title":"Synchronous replication","width":680,"height":310,
+  "nodes":[
+   {"id":"c","shape":"user","x":65,"y":140,"label":"Writer"},
+   {"id":"L","shape":"db","x":250,"y":150,"label":"Leader","sub":"x = 1","w":96},
+   {"id":"R1","shape":"db","x":460,"y":70,"label":"Replica 1","sub":"x = 1","w":100,"tone":"green"},
+   {"id":"R2","shape":"db","x":460,"y":230,"label":"Replica 2","sub":"x = 1","w":100,"tone":"green"},
+   {"id":"rd","shape":"user","x":610,"y":220,"label":"Reader"}
+  ],
+  "edges":[{"from":"c","to":"L"},{"from":"L","to":"R1"},{"from":"L","to":"R2"},{"from":"rd","to":"R2"}],
+  "steps":[
+   {"caption":"The writer sends x = 2 to the leader.","packets":[{"from":"c","to":"L","label":"x=2"}],"then":{"L":{"sub":"x = 2"}}},
+   {"caption":"The leader forwards the write to every replica and <b>waits</b>. Replica 2 is slower today, so everyone waits for it.",
+    "set":{"c":{"badge":"waiting"}},
+    "packets":[{"from":"L","to":"R1","label":"x=2","dur":800},{"from":"L","to":"R2","label":"x=2","dur":2000}],
+    "then":{"R1":{"sub":"x = 2"},"R2":{"sub":"x = 2"}}},
+   {"caption":"Both replicas confirm.","packets":[{"from":"R1","to":"L","label":"ack","tone":"green"},{"from":"R2","to":"L","label":"ack","tone":"green"}]},
+   {"caption":"Only now does the writer hear done. No acknowledged write can be lost, but write latency includes the slowest replica.",
+    "packets":[{"from":"L","to":"c","label":"done","tone":"green"}],"then":{"c":{"badge":""}}},
+   {"caption":"Any reader on any replica sees x = 2. No stale reads.",
+    "packets":[{"from":"rd","to":"R2","label":"read"},{"from":"R2","to":"rd","label":"x=2","tone":"green","delay":1100}]}
+  ]}},
+ {"label":"Asynchronous","text":"The leader says done immediately and ships changes in the background. Fast, but replicas lag.","viz":"flow","opts":{
+  "title":"Asynchronous replication","width":680,"height":310,
+  "nodes":[
+   {"id":"c","shape":"user","x":65,"y":140,"label":"Writer"},
+   {"id":"L","shape":"db","x":250,"y":150,"label":"Leader","sub":"x = 1","w":96},
+   {"id":"R1","shape":"db","x":460,"y":70,"label":"Replica 1","sub":"x = 1","w":100,"tone":"green"},
+   {"id":"R2","shape":"db","x":460,"y":230,"label":"Replica 2","sub":"x = 1","w":100,"tone":"green"},
+   {"id":"rd","shape":"user","x":610,"y":220,"label":"Reader"}
+  ],
+  "edges":[{"from":"c","to":"L"},{"from":"L","to":"R1"},{"from":"L","to":"R2"},{"from":"rd","to":"R2"}],
+  "steps":[
+   {"caption":"The writer sends x = 2 to the leader.","packets":[{"from":"c","to":"L","label":"x=2"}],"then":{"L":{"sub":"x = 2"}}},
+   {"caption":"The leader replies done straight away. Writes feel very fast.","packets":[{"from":"L","to":"c","label":"done","tone":"green"}]},
+   {"caption":"In the background it ships the change. Replica 1 catches up quickly, replica 2 lags. Meanwhile a reader hits replica 2 and gets the <b>old</b> x = 1: a stale read caused by replication lag.",
+    "set":{"R2":{"badge":"lagging","badgeTone":"amber","tone":"amber"}},
+    "packets":[{"from":"L","to":"R1","label":"x=2","dur":800},{"from":"L","to":"R2","label":"x=2","dur":4200},{"from":"rd","to":"R2","label":"read","delay":500,"dur":700},{"from":"R2","to":"rd","label":"x=1","tone":"amber","delay":1400,"dur":800}],
+    "then":{"R1":{"sub":"x = 2"},"R2":{"sub":"x = 2","badge":"caught up","badgeTone":"green","tone":"green"}},"hold":2500},
+   {"caption":"The danger: had the leader crashed before shipping, a write the client was told is done would be gone forever.",
+    "set":{"L":{"hl":true}}}
+  ]}},
+ {"label":"Semi synchronous","text":"Wait for one replica (or a quorum), let the rest catch up asynchronously.","viz":"flow","opts":{
+  "title":"Semi synchronous replication","width":680,"height":310,
+  "nodes":[
+   {"id":"c","shape":"user","x":65,"y":140,"label":"Writer"},
+   {"id":"L","shape":"db","x":250,"y":150,"label":"Leader","sub":"x = 1","w":96},
+   {"id":"R1","shape":"db","x":460,"y":70,"label":"Replica 1","sub":"x = 1","w":100,"tone":"green"},
+   {"id":"R2","shape":"db","x":460,"y":230,"label":"Replica 2","sub":"x = 1","w":100,"tone":"green"},
+   {"id":"rd","shape":"user","x":610,"y":220,"label":"Reader"}
+  ],
+  "edges":[{"from":"c","to":"L"},{"from":"L","to":"R1"},{"from":"L","to":"R2"},{"from":"rd","to":"R2"}],
+  "steps":[
+   {"caption":"The writer sends x = 2 to the leader.","packets":[{"from":"c","to":"L","label":"x=2"}],"then":{"L":{"sub":"x = 2"}}},
+   {"caption":"The leader forwards it and waits for just <b>one</b> confirmation. Replica 1 answers first.",
+    "set":{"R2":{"badge":"catching up","badgeTone":"amber"}},
+    "seq":true,
+    "packets":[{"from":"L","to":"R1","label":"x=2","dur":800},{"from":"R1","to":"L","label":"ack","tone":"green","dur":800}],
+    "then":{"R1":{"sub":"x = 2"}}},
+   {"caption":"Two copies now hold the write, so it survives a leader crash. The leader says done.",
+    "packets":[{"from":"L","to":"c","label":"done","tone":"green"}]},
+   {"caption":"Replica 2 catches up asynchronously. A good balance of durability and speed, at the cost of more moving parts.",
+    "packets":[{"from":"L","to":"R2","label":"x=2","dur":1500}],
+    "then":{"R2":{"sub":"x = 2","badge":""}}}
+  ]}}
+]}
+</script></div>
+
+  <p><strong>Replication lag</strong> is the delay between a write on the leader and that write appearing on a replica. Under normal load it's milliseconds, under heavy load it can be seconds or more. It's the root cause of most "I just updated my profile and it still shows the old name" bugs.</p>
+
+  <h3>Redundancy vs replication</h3>
+  <p>The two words are often used interchangeably, and your notes point that out. If you want to be precise: <strong>redundancy</strong> means duplicating a <em>component or process</em> (a spare load balancer, a standby server) so there's a backup. <strong>Replication</strong> means duplicating <em>data</em> and keeping the copies in sync. Redundancy without replication gives you a spare server with no data on it.</p>
+
+  <div class="callout note"><strong>From your notes</strong><p>Replication means keeping backups: storing the same data on multiple machines. In case of network partitioning, the machine still has the same data, which helps handle failures to a great extent. Network partitioning occurs when some machines of a cluster get isolated due to network issues. But replication creates a new world of complexities, for example the problem of consistency, which leads to the CAP theorem.</p></div>
+  <p>Replication topologies (leader follower, multi leader, leaderless with quorums) get their full treatment in Phase 5.</p>
+</section>
+
+<section class="topic" id="consistency">
+  <h2>Consistency</h2>
+  <p class="sub">When you ask the same question twice, do you get the same answer?</p>
+
+  <p>A distributed system is <strong>consistent</strong> if every read returns the most recent write, no matter which node answers. Data that hasn't yet received the latest update is called <strong>stale data</strong>.</p>
+
+  <div class="viz" data-viz="ringwindow"><script type="application/json">
+{"title":"Your ring diagram, live: the inconsistency window Δt","hint":"Write, then click replicas to read"}
+</script></div>
+
+  <p>Systems that let Δt be greater than zero but promise that, if writes stop, all replicas will <em>eventually</em> converge are called <strong>eventually consistent</strong>. Cassandra and DynamoDB (by default) are classic examples.</p>
+
+  <h3>The consistency spectrum</h3>
+  <table>
+    <thead><tr><th>Model</th><th>Promise</th><th>Everyday example</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Strong (linearizable)</strong></td><td>Every read sees the latest committed write, as if there were one copy.</td><td>Bank balance, seat booking</td></tr>
+      <tr><td><strong>Sequential</strong></td><td>Everyone sees operations in the same order, though maybe delayed.</td><td>A shared document log</td></tr>
+      <tr><td><strong>Causal</strong></td><td>If A caused B, everyone sees A before B. Unrelated writes may be seen in any order.</td><td>A reply never appears before the comment it answers</td></tr>
+      <tr><td><strong>Read your writes</strong></td><td>You always see your own updates immediately, others may lag.</td><td>Editing your profile and seeing the new photo</td></tr>
+      <tr><td><strong>Monotonic reads</strong></td><td>Once you've seen a value, you never see an older one later.</td><td>Like count never jumps backward on refresh</td></tr>
+      <tr><td><strong>Eventual</strong></td><td>All replicas converge if writes stop. No ordering promises meanwhile.</td><td>View counts, DNS, social likes</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Strong","text":"The write is not acknowledged until every copy has it, so any later read anywhere sees it.","viz":"sequence","opts":{
+  "title":"Strong consistency","hint":"Step through",
+  "actors":[{"id":"al","label":"Alice"},{"id":"ld","label":"Leader","tone":"blue"},{"id":"rp","label":"Replica","tone":"green"},{"id":"bo","label":"Bob","tone":"amber"}],
+  "messages":[
+   {"from":"al","to":"ld","label":"write balance = 50","note":"Alice deposits money. The write goes to the leader."},
+   {"from":"ld","to":"rp","label":"replicate balance = 50","note":"The leader copies it to the replica <b>before</b> confirming."},
+   {"from":"rp","to":"ld","label":"ack","dashed":true,"tone":"green","note":"The replica confirms it has the new value."},
+   {"from":"ld","to":"al","label":"ok, committed","dashed":true,"tone":"green","note":"Only now is the write committed and acknowledged."},
+   {"from":"bo","to":"rp","label":"read balance","note":"Bob reads from a different copy after the commit."},
+   {"from":"rp","to":"bo","label":"50","dashed":true,"tone":"green","note":"Bob sees 50. Strong consistency behaves as if there were only one copy of the data."}
+  ]}},
+ {"label":"Read your writes","text":"You always see your own updates, even if other people briefly don't.","viz":"sequence","opts":{
+  "title":"Read your writes","hint":"Step through",
+  "actors":[{"id":"y","label":"You"},{"id":"ld","label":"Leader","tone":"blue"},{"id":"rp","label":"Lagging replica","tone":"amber"}],
+  "messages":[
+   {"from":"y","to":"ld","label":"update bio = Hiker","note":"You update your bio. The write goes to the leader."},
+   {"from":"ld","to":"y","label":"ok","dashed":true,"tone":"green","note":"The leader confirms."},
+   {"from":"y","to":"rp","label":"read bio","note":"You refresh, and the read lands on a replica that has not caught up yet."},
+   {"from":"rp","to":"y","label":"old bio","dashed":true,"tone":"red","note":"Stale! Your own update seems to have vanished. This breaks read your writes."},
+   {"from":"y","to":"ld","label":"read bio (wrote 2 s ago)","note":"Fix: for a few seconds after a write, route that user's reads to the leader."},
+   {"from":"ld","to":"y","label":"Hiker","dashed":true,"tone":"green","note":"You always see your own change. Other users may lag a moment, and that is fine."}
+  ]}},
+ {"label":"Monotonic reads","text":"Once you have seen a value, you never see an older one later.","viz":"sequence","opts":{
+  "title":"Monotonic reads","hint":"Step through",
+  "actors":[{"id":"y","label":"You"},{"id":"a","label":"Replica A","tone":"green"},{"id":"b","label":"Replica B (behind)","tone":"amber"}],
+  "messages":[
+   {"from":"y","to":"a","label":"read like count","note":"Your first read happens to hit a replica that is up to date."},
+   {"from":"a","to":"y","label":"105","dashed":true,"tone":"green","note":"You see 105 likes."},
+   {"from":"y","to":"b","label":"read like count (refresh)","note":"Your refresh is load balanced to a replica that lags behind."},
+   {"from":"b","to":"y","label":"98","dashed":true,"tone":"red","note":"The count jumps backwards from 105 to 98. That violates monotonic reads and looks broken."},
+   {"from":"y","to":"y","label":"pin me to replica A","note":"Fix: stick each user to one replica, for example by hashing the user id."},
+   {"from":"y","to":"a","label":"read like count"},
+   {"from":"a","to":"y","label":"107","dashed":true,"tone":"green","note":"Now time only moves forward for you: 105, then 107."}
+  ]}},
+ {"label":"Causal","text":"If A caused B, everyone sees A before B.","viz":"sequence","opts":{
+  "title":"Causal consistency","hint":"Step through","width":720,
+  "actors":[{"id":"al","label":"Alice"},{"id":"bo","label":"Bob"},{"id":"r1","label":"Replica 1","tone":"green"},{"id":"r2","label":"Replica 2","tone":"amber"},{"id":"ca","label":"Carol","tone":"blue"}],
+  "messages":[
+   {"from":"al","to":"r1","label":"post: lost my keys","note":"Alice posts a question."},
+   {"from":"bo","to":"r1","label":"reply: found them!","note":"Bob reads the post and replies. The reply is <b>caused by</b> the post."},
+   {"from":"r1","to":"r2","label":"replicate reply","note":"By bad luck the reply replicates to replica 2 first."},
+   {"from":"ca","to":"r2","label":"read thread","note":"Carol reads the thread from replica 2."},
+   {"from":"r2","to":"ca","label":"a reply with no post","dashed":true,"tone":"red","note":"Carol sees an answer to a question nobody asked. Causal consistency forbids exactly this."},
+   {"from":"r1","to":"r2","label":"replicate post","note":"The post finally arrives."},
+   {"from":"r2","to":"r2","label":"hold reply until post","note":"Fix: track what each write depends on (for example with version vectors) and only show the reply once the post is visible too."}
+  ]}}
+]}
+</script></div>
+
+  <div class="callout note"><strong>From your notes</strong><p>When you make multiple queries to a distributed system and every time it returns the same result, it's consistent. Data before updating is stale data. Replication leads to inconsistency for a Δt (usually ms, µs or ns, depending on geography). Distributed systems are eventually consistent because after Δt the data changes from d to d′ everywhere. Cassandra is an eventually consistent database, and Δt can never be zero, only close to it.</p></div>
+
+  <div class="callout fix"><strong>Correction to your notes</strong><p>You wrote that data communication occurs via the Gossip protocol. Gossip is used by some databases, Cassandra being the famous one, to spread <em>cluster membership and node health</em> information. Actual data replication is usually done differently: a leader ships its write log to followers (MySQL, PostgreSQL, MongoDB), or a coordinator sends writes to several replicas and waits for a quorum (Cassandra, DynamoDB), with anti entropy repair catching up stragglers. Also, not every distributed system is eventually consistent: Spanner, etcd and ZooKeeper give strong consistency.</p></div>
+
+  <div class="callout tip"><strong>Interview tip</strong><p>Saying "eventual consistency is fine here, but I want read your writes for the author" is a sophisticated move. A common trick: route a user's reads to the leader for a few seconds after they write, or read from a replica that has caught up to their last write's version.</p></div>
+</section>
+
+<section class="topic" id="availability-reliability">
+  <h2>Availability and reliability, with the math</h2>
+  <p class="sub">Uptime, failure rates, and how components combine.</p>
+
+  <p><strong>Availability</strong>: you make a query and the application responds, every time. Higher availability means lower downtime, and it's quoted in nines (see the table in Phase 1).</p>
+  <p><strong>Reliability</strong>: the probability that the system works correctly without failing over a period. Your notes put it as <code>Reliability = 1 − probability of failure</code>.</p>
+
+  <h3>MTBF and MTTR</h3>
+  <pre><code>MTBF = Mean Time Between Failures   (how long it usually runs fine)
+MTTR = Mean Time To Repair          (how long it takes to recover)
+
+Availability = MTBF / (MTBF + MTTR)</code></pre>
+  <p>This formula reveals two levers. You raise availability by failing <em>less often</em> (higher MTBF, which is reliability) or by recovering <em>faster</em> (lower MTTR: automatic failover, quick rollbacks, fixing bugs faster). A system that crashes every day but restarts in one second can still be highly available, but it isn't reliable. That's precisely why your notes say higher reliability implies higher availability, but not the other way around.</p>
+
+  <div class="viz" data-viz="calc"><script type="application/json">
+{
+ "title":"MTBF and MTTR playground",
+ "inputs":[
+  {"id":"mtbf","label":"MTBF: runs fine for","min":1,"max":100000,"log":true,"value":720,"format":"num","unit":"hours"},
+  {"id":"mttr","label":"MTTR: repair takes","min":1,"max":259200,"log":true,"value":1800,"format":"time"}
+ ],
+ "outputs":[
+  {"label":"Availability","expr":"mtbf*3600/(mtbf*3600+mttr)","format":"pct","tone":"green","bar":"mtbf*3600/(mtbf*3600+mttr)","note":"mtbf < 100 ? 'Fails often, so <b>not reliable</b>' + (mttr < 60 ? ', yet still highly available because recovery is fast.' : '.') : (mttr > 36000 ? 'Rarely fails, but each repair is painfully long.' : 'Fails rarely and recovers in reasonable time.')"},
+  {"label":"Nines","expr":"log10((mtbf*3600+mttr)/mttr)","format":"fixed1","unit":"nines"},
+  {"label":"Downtime per year","expr":"31536000*mttr/(mtbf*3600+mttr)","format":"time","tone":"amber"},
+  {"label":"Failures per year","expr":"8760/mtbf","format":"num","tone":"red"}
+ ],
+ "presets":[
+  {"label":"Crashes daily, restarts in 2 s","values":{"mtbf":24,"mttr":2}},
+  {"label":"Monthly crash, 30 min fix","values":{"mtbf":720,"mttr":1800}},
+  {"label":"Yearly crash, 2 day fix","values":{"mtbf":8760,"mttr":172800}}
+ ],
+ "caption":"Try the first two presets. The daily crasher wins on availability because it recovers in seconds, yet it is clearly the less <b>reliable</b> system. Two levers: fail less often (raise MTBF) or recover faster (cut MTTR with automatic failover and quick rollbacks)."
+}
+</script></div>
+
+  <h3>Components in series vs in parallel</h3>
+  <figure class="svg">
+    <svg viewBox="0 0 700 200" role="img" aria-label="Series and parallel availability">
+      <g style="font-size:13px">
+        <text x="20" y="24" style="fill:var(--ink);font-weight:700">Series: both must work</text>
+        <rect x="20" y="40" width="110" height="40" rx="8" style="fill:var(--brand-soft);stroke:var(--brand);stroke-width:2"/>
+        <text x="75" y="65" text-anchor="middle" style="fill:var(--brand-ink)">App 99.9%</text>
+        <line x1="130" y1="60" x2="180" y2="60" style="stroke:var(--muted);stroke-width:2"/>
+        <rect x="180" y="40" width="110" height="40" rx="8" style="fill:var(--brand-soft);stroke:var(--brand);stroke-width:2"/>
+        <text x="235" y="65" text-anchor="middle" style="fill:var(--brand-ink)">DB 99.9%</text>
+        <text x="20" y="110" style="fill:var(--red);font-weight:700">0.999 × 0.999 ≈ 99.8%</text>
+        <text x="20" y="130" style="fill:var(--muted);font-size:12px">Chaining always lowers availability.</text>
+        <text x="380" y="24" style="fill:var(--ink);font-weight:700">Parallel: either one is enough</text>
+        <rect x="430" y="40" width="120" height="36" rx="8" style="fill:var(--green-soft);stroke:var(--green);stroke-width:2"/>
+        <text x="490" y="63" text-anchor="middle" style="fill:var(--green)">Server A 99.9%</text>
+        <rect x="430" y="90" width="120" height="36" rx="8" style="fill:var(--green-soft);stroke:var(--green);stroke-width:2"/>
+        <text x="490" y="113" text-anchor="middle" style="fill:var(--green)">Server B 99.9%</text>
+        <path d="M390 83 H410 V58 H430 M410 83 V108 H430 M550 58 H570 V83 H590 M570 83 V108 H550" style="fill:none;stroke:var(--muted);stroke-width:2"/>
+        <text x="380" y="160" style="fill:var(--green);font-weight:700">1 − (0.001 × 0.001) = 99.9999%</text>
+        <text x="380" y="180" style="fill:var(--muted);font-size:12px">Redundancy multiplies the nines (if failures are independent).</text>
+      </g>
+    </svg>
+    <figcaption>This tiny bit of math is why every critical tier gets at least two copies.</figcaption>
+  </figure>
+
+  <div class="viz" data-viz="calc"><script type="application/json">
+{
+ "title":"Series and parallel availability calculator",
+ "inputs":[
+  {"id":"a1","label":"Load balancer availability","min":95,"max":99.999,"step":0.001,"value":99.99,"format":"pct100"},
+  {"id":"a2","label":"One app server","min":95,"max":99.999,"step":0.001,"value":99.9,"format":"pct100"},
+  {"id":"a3","label":"One database","min":95,"max":99.999,"step":0.001,"value":99.95,"format":"pct100"},
+  {"id":"k2","label":"App servers in parallel","min":1,"max":4,"value":1,"format":"int"},
+  {"id":"k3","label":"Database copies in parallel","min":1,"max":3,"value":1,"format":"int"}
+ ],
+ "outputs":[
+  {"label":"All in series, one copy each","expr":"a1*a2*a3/1000000","format":"pct","tone":"red","note":"'Downtime ' + (function(v){var h=(1-v)*8760; return h>=1 ? h.toFixed(1)+' hours' : (h*60).toFixed(0)+' minutes';})(a1*a2*a3/1000000) + ' per year'"},
+  {"label":"With your parallel copies","expr":"(a1/100)*(1-pow(1-a2/100,k2))*(1-pow(1-a3/100,k3))","format":"pct","tone":"green","bar":"(a1/100)*(1-pow(1-a2/100,k2))*(1-pow(1-a3/100,k3))","note":"'Downtime ' + (function(v){var h=(1-v)*8760; return h>=1 ? h.toFixed(1)+' hours' : (h*60).toFixed(0)+' minutes';})((a1/100)*(1-pow(1-a2/100,k2))*(1-pow(1-a3/100,k3))) + ' per year'"},
+  {"label":"Weakest link right now","expr":"(function(l,p,d){return (l<=p && l<=d) ? 'Load balancer' : (p<=d ? 'App tier' : 'Database');})(a1/100, 1-pow(1-a2/100,k2), 1-pow(1-a3/100,k3))","tone":"amber","note":"'Add redundancy here first.'"}
+ ],
+ "presets":[
+  {"label":"Practice question","values":{"a1":99.99,"a2":99.9,"a3":99.95,"k2":1,"k3":1}},
+  {"label":"Two cheap 99% app servers","values":{"a1":99.99,"a2":99,"a3":99.95,"k2":2,"k3":1}},
+  {"label":"Redundant everything","values":{"a1":99.99,"a2":99.9,"a3":99.95,"k2":3,"k3":2}}
+ ],
+ "caption":"Series multiplies availabilities, so every extra hop lowers the total. Parallel copies multiply the <b>failure</b> probabilities, so each copy adds nines, assuming failures really are independent. Notice the load balancer becomes the weakest link once the other tiers are redundant: in practice it gets a standby too."
+}
+</script></div>
+
+  <div class="callout warn"><strong>Common mistake</strong><p>Assuming parallel copies give independent failures. Two servers on the same rack, same power supply or running the same buggy deploy will fail together. That's why real systems spread replicas across racks, availability zones and regions, and roll out deploys gradually.</p></div>
+
+  <div class="callout note"><strong>From your notes</strong><p>Availability is usually mentioned in nines, and downtime can be reduced by fixing bugs faster. Reliability = 1 minus probability of failures. If a system has higher reliability it has higher availability; if a system has higher availability it may not have higher reliability.</p></div>
+</section>
+
+<section class="topic" id="cap-theorem">
+  <h2>The CAP theorem</h2>
+  <p class="sub">During a network partition, you must choose between consistency and availability.</p>
+
+  <div class="keyterms"><span>C · Consistency</span><span>A · Availability</span><span>P · Partition tolerance</span></div>
+
+  <ul>
+    <li><strong>Consistency</strong>: every read gets the most recent write, or an error.</li>
+    <li><strong>Availability</strong>: every request to a non failing node gets a (non error) response, though it may not be the latest data.</li>
+    <li><strong>Partition tolerance</strong>: the system keeps operating even when the network drops or delays messages between nodes.</li>
+  </ul>
+
+  <p>The theorem says a distributed system can't guarantee all three at once. But here's the part interviewers want you to understand: in any real distributed system, partitions <em>will</em> happen, so P isn't optional. The real choice is: <strong>when a partition happens, do you stay consistent (refuse some requests) or stay available (answer with possibly stale data)?</strong></p>
+
+  <figure class="svg">
+    <svg viewBox="0 0 640 300" role="img" aria-label="CAP triangle">
+      <g style="font-size:14px">
+        <polygon points="320,30 100,260 540,260" style="fill:var(--brand-soft);stroke:var(--brand);stroke-width:2"/>
+        <circle cx="320" cy="30" r="26" style="fill:var(--brand)"/><text x="320" y="36" text-anchor="middle" style="fill:#fff;font-weight:700">C</text>
+        <circle cx="100" cy="260" r="26" style="fill:var(--brand)"/><text x="100" y="266" text-anchor="middle" style="fill:#fff;font-weight:700">A</text>
+        <circle cx="540" cy="260" r="26" style="fill:var(--brand)"/><text x="540" y="266" text-anchor="middle" style="fill:#fff;font-weight:700">P</text>
+        <text x="470" y="140" style="fill:var(--ink);font-weight:700">CP</text>
+        <text x="470" y="158" style="fill:var(--muted);font-size:12px">HBase, etcd, ZooKeeper,</text>
+        <text x="470" y="174" style="fill:var(--muted);font-size:12px">Spanner, MongoDB (majority)</text>
+        <text x="320" y="290" text-anchor="middle" style="fill:var(--ink);font-weight:700">AP · Cassandra, DynamoDB, CouchDB, Riak</text>
+        <text x="60" y="140" style="fill:var(--ink);font-weight:700">CA</text>
+        <text x="20" y="158" style="fill:var(--muted);font-size:12px">only a single node</text>
+        <text x="20" y="174" style="fill:var(--muted);font-size:12px">system, no partitions</text>
+      </g>
+    </svg>
+    <figcaption>CA only exists when there's no network to partition, which means it isn't really a distributed system.</figcaption>
+  </figure>
+
+  <h3>A concrete partition story</h3>
+  <p>Two replicas of a seat booking database, one in Mumbai and one in Delhi. The link between them breaks. A user in Delhi tries to book seat 12A, which a Mumbai user may have just booked.</p>
+  <div class="grid2">
+    <div class="card"><h4>Choose consistency (CP)</h4><p>Delhi says "sorry, try again later" because it can't confirm with Mumbai. No double booking, but some users see errors.</p></div>
+    <div class="card"><h4>Choose availability (AP)</h4><p>Delhi books the seat locally. Users are happy, but you may have sold 12A twice and must reconcile afterwards.</p></div>
+  </div>
+
+  <div class="viz" data-viz="cappicker"><script type="application/json">
+{"title":"Run the partition story yourself","hint":"Cut the link, pick CP or AP, then book"}
+</script></div>
+
+  <h3>Your notes' examples, sorted</h3>
+  <table>
+    <thead><tr><th>Feature</th><th>Prefer</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Swiggy or Zomato landing page</td><td>Availability</td><td>A slightly stale restaurant list is fine; a blank page is not.</td></tr>
+      <tr><td>Booking a table or placing an order via Zomato</td><td>Consistency</td><td>Can't double book or charge for a closed restaurant.</td></tr>
+      <tr><td>MakeMyTrip search page</td><td>Availability</td><td>Show results quickly; re verify price at checkout.</td></tr>
+      <tr><td>Messenger or chat order of messages</td><td>Consistency (of ordering)</td><td>Messages out of order change meaning.</td></tr>
+      <tr><td>IRCTC ticket, banking, BookMyShow seats</td><td>Consistency</td><td>Money and inventory must be correct; "down for some time" is acceptable.</td></tr>
+      <tr><td>Facebook or Instagram feed, likes</td><td>Availability</td><td>A like count off by a few for a second hurts nobody.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout fix"><strong>Correction to your notes</strong><p>You described partition tolerance as "not losing any data" when a machine goes down or a partition occurs. That's closer to durability. Partition tolerance specifically means <em>the system continues to operate despite messages between nodes being lost or delayed</em>. Your key inference is spot on, though: partition tolerance has to be there always, and the actual compromise lies between consistency and availability.</p></div>
+
+  <div class="callout tip"><strong>Interview tip</strong><p>Pick per feature, not per company. "The product catalog is AP, the checkout and payment path is CP" is a far stronger answer than "we'll use an AP system".</p></div>
+</section>
+
+<section class="topic" id="pacelc">
+  <h2>PACELC: the more honest version of CAP</h2>
+  <p class="sub">Partitions are rare. Latency is a trade off you pay every single day.</p>
+
+  <p>CAP only talks about what happens during a partition. But most of the time the network is fine, and you still face a trade off: to be strongly consistent, a write must wait for replicas to confirm, which adds latency. PACELC captures this:</p>
+  <pre><code>if Partition:  choose Availability or Consistency
+Else:          choose Latency or Consistency</code></pre>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"PACELC: four choices, four behaviours",
+ "hint":"Pick a quadrant",
+ "width":640,"height":310,
+ "intro":"Three replicas in three cities. Pick one of the four PACELC choices above.",
+ "nodes":[
+  {"id":"c","shape":"user","x":65,"y":150,"label":"Client"},
+  {"id":"A","shape":"db","x":250,"y":160,"label":"Mumbai","sub":"x = 1","w":100},
+  {"id":"B","shape":"db","x":500,"y":70,"label":"Delhi","sub":"x = 1","w":100,"tone":"green"},
+  {"id":"C","shape":"db","x":500,"y":250,"label":"Singapore","sub":"x = 1","w":110,"tone":"green"}
+ ],
+ "edges":[
+  {"from":"c","to":"A","both":true},
+  {"from":"A","to":"B"},
+  {"from":"A","to":"C"},
+  {"from":"B","to":"C","both":true,"dashed":true}
+ ],
+ "scenarios":[
+  {"label":"Else: Latency (EL)","steps":[
+   {"caption":"No partition. The client writes x = 2 to the nearest replica.",
+    "packets":[{"from":"c","to":"A","label":"x=2"}],"then":{"A":{"sub":"x = 2"}}},
+   {"caption":"Mumbai acknowledges immediately, in a couple of milliseconds. Cassandra at consistency level ONE behaves like this.",
+    "packets":[{"from":"A","to":"c","label":"ok 2 ms","tone":"green"}]},
+   {"caption":"The other replicas are updated in the background, so for a moment Delhi and Singapore serve x = 1. Fast, but briefly stale.",
+    "set":{"B":{"badge":"stale","badgeTone":"amber"},"C":{"badge":"stale","badgeTone":"amber"}},
+    "packets":[{"from":"A","to":"B","label":"x=2","dur":1800},{"from":"A","to":"C","label":"x=2","dur":2400}],
+    "then":{"B":{"sub":"x = 2","badge":""},"C":{"sub":"x = 2","badge":""}}}
+  ]},
+  {"label":"Else: Consistency (EC)","steps":[
+   {"caption":"No partition. The client writes x = 2.",
+    "packets":[{"from":"c","to":"A","label":"x=2"}],"then":{"A":{"sub":"x = 2"}}},
+   {"caption":"Mumbai forwards the write and waits for a majority before answering.",
+    "set":{"c":{"badge":"waiting"}},
+    "packets":[{"from":"A","to":"B","label":"x=2","dur":1300},{"from":"A","to":"C","label":"x=2","dur":2000}],
+    "then":{"B":{"sub":"x = 2"},"C":{"sub":"x = 2"}}},
+   {"caption":"Delhi acknowledges. Two of three copies have it: a quorum.",
+    "packets":[{"from":"B","to":"A","label":"ack","tone":"green","dur":1300}]},
+   {"caption":"Only now does the client hear ok, after a cross country round trip: roughly 40 ms instead of 2 ms. That price is paid on every write, every day.",
+    "packets":[{"from":"A","to":"c","label":"ok 40 ms","tone":"green"}],"then":{"c":{"badge":""}}}
+  ]},
+  {"label":"Partition: Availability (PA)","steps":[
+   {"caption":"The links out of Mumbai break.",
+    "edgeSet":{"A>B":{"tone":"red","dashed":true,"label":"cut"},"A>C":{"tone":"red","dashed":true,"label":"cut"}},
+    "set":{"A":{"badge":"cut off","badgeTone":"red"}}},
+   {"caption":"Mumbai accepts the write anyway and answers the client.",
+    "packets":[{"from":"c","to":"A","label":"x=2"},{"from":"A","to":"c","label":"ok","tone":"green","delay":1200}],
+    "then":{"A":{"sub":"x = 2"}}},
+   {"caption":"Replication cannot get through, so Delhi and Singapore keep serving x = 1 until the link heals. Available, but inconsistent.",
+    "set":{"B":{"badge":"stale","badgeTone":"amber"},"C":{"badge":"stale","badgeTone":"amber"}},
+    "packets":[{"from":"A","to":"B","label":"x=2","lost":true,"tone":"red"},{"from":"A","to":"C","label":"x=2","lost":true,"tone":"red"}]}
+  ]},
+  {"label":"Partition: Consistency (PC)","steps":[
+   {"caption":"The links out of Mumbai break.",
+    "edgeSet":{"A>B":{"tone":"red","dashed":true,"label":"cut"},"A>C":{"tone":"red","dashed":true,"label":"cut"}},
+    "set":{"A":{"badge":"cut off","badgeTone":"red"}}},
+   {"caption":"Mumbai cannot reach a majority, so it refuses the write rather than risk a conflict.",
+    "packets":[{"from":"c","to":"A","label":"x=2"},{"from":"A","to":"c","label":"error","tone":"red","delay":1200}]},
+   {"caption":"Delhi and Singapore still form a majority (2 of 3), so that side keeps serving consistent data. Correct, but some users saw errors.",
+    "set":{"B":{"hl":true},"C":{"hl":true}},
+    "packets":[{"from":"B","to":"C","label":"sync","tone":"green"}]}
+  ]}
+ ]
+}
+</script></div>
+
+  <table>
+    <thead><tr><th>System</th><th>During partition</th><th>Normal operation</th><th>Label</th></tr></thead>
+    <tbody>
+      <tr><td>Cassandra, DynamoDB, Riak</td><td>Availability</td><td>Low latency</td><td>PA/EL</td></tr>
+      <tr><td>MongoDB (typical config)</td><td>Availability</td><td>Consistency</td><td>PA/EC</td></tr>
+      <tr><td>HBase, BigTable, Spanner, VoltDB</td><td>Consistency</td><td>Consistency</td><td>PC/EC</td></tr>
+      <tr><td>Yahoo PNUTS</td><td>Consistency</td><td>Low latency</td><td>PC/EL</td></tr>
+    </tbody>
+  </table>
+  <div class="callout info"><strong>Real world</strong><p>Many databases let you tune this per request. Cassandra lets you pick consistency level <code>ONE</code>, <code>QUORUM</code> or <code>ALL</code> on each read and write; DynamoDB offers "eventually consistent" or "strongly consistent" reads. So the label describes the default, not a hard wall.</p></div>
+</section>
+
+<section class="topic" id="latency-throughput">
+  <h2>Latency and throughput</h2>
+  <p class="sub">How long one request takes, versus how many requests you finish per second.</p>
+
+  <p>Picture a highway. <strong>Latency</strong> is how long it takes one car to drive from city A to city B. <strong>Throughput</strong> is how many cars arrive at city B per hour. Adding lanes raises throughput without making any single car faster. Raising the speed limit lowers latency.</p>
+
+  <h3>Latency</h3>
+  <p>Your notes describe latency as the round trip time: a request goes out (t1), is processed (t2), and the response comes back (t3), so <code>Latency = t1 + t2 + t3</code>, measured in ns, µs, ms or s. Strictly speaking, people distinguish:</p>
+  <ul>
+    <li><strong>Network latency</strong> (one way delay) and <strong>RTT</strong> (there and back, network only).</li>
+    <li><strong>Response time</strong>: what the user actually experiences, which is RTT plus queueing plus processing. Your t1 + t2 + t3 formula is really response time, and that is what matters in interviews.</li>
+  </ul>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"Latency versus throughput",
+ "hint":"Pick a scenario",
+ "width":640,"height":290,
+ "nodes":[
+  {"id":"c","shape":"user","x":70,"y":135,"label":"Client"},
+  {"id":"s2","x":320,"y":50,"label":"Server 2","tone":"green","hidden":true},
+  {"id":"s","x":320,"y":145,"label":"Server","w":120},
+  {"id":"s3","x":320,"y":240,"label":"Server 3","tone":"green","hidden":true},
+  {"id":"db","shape":"db","x":545,"y":145,"label":"Database","w":100,"tone":"amber"}
+ ],
+ "edges":[
+  {"from":"c","to":"s","curve":-28,"label":"t1"},
+  {"from":"s","to":"c","curve":-28,"label":"t3"},
+  {"from":"s","to":"db","both":true},
+  {"from":"c","to":"s2"},{"from":"c","to":"s3"},
+  {"from":"s2","to":"db"},{"from":"s3","to":"db"}
+ ],
+ "scenarios":[
+  {"label":"One request: t1 + t2 + t3","steps":[
+   {"caption":"<b>t1</b>: the request travels to the server. Say 20 ms.",
+    "packets":[{"from":"c","to":"s","label":"t1","dur":1300}]},
+   {"caption":"<b>t2</b>: the server works, including a database call. Say 50 ms.",
+    "set":{"s":{"badge":"t2 working","badgeTone":"amber"}},
+    "packets":[{"from":"s","to":"db","label":"query","dur":800},{"from":"db","to":"s","label":"rows","delay":900,"dur":800,"tone":"amber"}],
+    "then":{"s":{"badge":""}}},
+   {"caption":"<b>t3</b>: the response travels back, another 20 ms. Response time = 20 + 50 + 20 = <b>90 ms</b>.",
+    "packets":[{"from":"s","to":"c","label":"t3","dur":1300,"tone":"green"}]}
+  ]},
+  {"label":"Add lanes: more servers","steps":[
+   {"caption":"One server finishes, say, 100 requests per second.",
+    "packets":[{"from":"c","to":"s","count":4,"gap":350,"dur":900}]},
+   {"caption":"Add two more servers and throughput roughly triples to 300 per second.",
+    "set":{"s2":{"hidden":false,"badge":"new"},"s3":{"hidden":false,"badge":"new"}},
+    "packets":[{"from":"c","to":"s","count":4,"gap":350,"dur":900},{"from":"c","to":"s2","count":4,"gap":350,"dur":900},{"from":"c","to":"s3","count":4,"gap":350,"dur":900}]},
+   {"caption":"But each single request still takes 90 ms. More lanes, same speed limit: throughput up, latency unchanged.",
+    "packets":[{"from":"c","to":"s2","label":"still 90 ms","dur":1300}]}
+  ]},
+  {"label":"Batching","steps":[
+   {"caption":"Kafka style batching: instead of sending each message alone, the server collects them for a moment.",
+    "set":{"s":{"badge":"batch 5/5","badgeTone":"amber"}},
+    "packets":[{"from":"c","to":"s","count":5,"gap":350,"dur":700}]},
+   {"caption":"One trip carries all five. Throughput soars because the per trip overhead is shared, but the first message waited extra: <b>higher latency, higher throughput</b>.",
+    "set":{"s":{"badge":""}},
+    "packets":[{"from":"s","to":"db","label":"5 msgs","shape":"square","dur":1200}]},
+   {"caption":"So latency and throughput are separate dials. Lower latency often helps throughput, but not always."}
+  ]}
+ ]
+}
+</script></div>
+
+  <h3>Throughput</h3>
+  <p>Work done per unit of time. Your example: an application that handles 500 requests in 10 seconds has a throughput of 500 / 10 = <strong>50 requests per second</strong>. Throughput helps you evaluate performance, do capacity planning, and identify bottlenecks.</p>
+
+  <h3>Six ways to improve throughput (from your notes)</h3>
+  <div class="grid2">
+    <div class="card"><h4>1 · Scaling</h4><p>More machines or bigger machines.</p></div>
+    <div class="card"><h4>2 · Optimized code</h4><p>Lower time complexity, fewer allocations.</p></div>
+    <div class="card"><h4>3 · Caching and compression</h4><p>Skip repeated work, ship fewer bytes.</p></div>
+    <div class="card"><h4>4 · Database optimizations</h4><p>Indexes, better queries, partitioning.</p></div>
+    <div class="card"><h4>5 · Network optimizations</h4><p>Connection reuse, fewer hops, CDNs.</p></div>
+    <div class="card"><h4>6 · Parallel processing</h4><p>Split work across cores, threads or machines.</p></div>
+  </div>
+
+  <div class="callout fix"><strong>Correction to your notes</strong><p>"If latency is reduced, throughput increases" is often true, but they are separate dimensions. Batching is the classic counterexample: Kafka groups messages into batches, which <em>increases</em> each message's latency by a few milliseconds while massively <em>increasing</em> throughput. And adding servers raises throughput while doing nothing for the latency of a single request.</p></div>
+
+  <h3>Little's law</h3>
+  <p>A beautifully simple formula that links the two:</p>
+  <pre><code>L = λ × W
+L = average number of requests in the system at once (concurrency)
+λ = arrival rate (throughput, requests per second)
+W = average time each request spends in the system (latency)</code></pre>
+  <p>Example: 1,000 requests per second, each taking 200 ms, means about 1,000 × 0.2 = <strong>200 requests in flight</strong> at any moment. If each server can hold 50 concurrent requests, you need at least 4 servers, plus headroom. If latency spikes to 2 seconds because the database slowed down, in flight requests jump to 2,000 and your thread pools explode. That's how a slow dependency becomes a cascading failure.</p>
+
+  <div class="viz" data-viz="calc"><script type="application/json">
+{
+ "title":"Little's law calculator: L = λ × W",
+ "inputs":[
+  {"id":"lam","label":"Arrival rate λ (requests per second)","min":10,"max":100000,"log":true,"value":1000,"format":"num"},
+  {"id":"w","label":"Average latency W","min":1,"max":5000,"log":true,"value":200,"format":"num","unit":"ms"},
+  {"id":"cap","label":"Concurrent requests one server can hold","min":10,"max":1000,"step":10,"value":50,"format":"int"}
+ ],
+ "outputs":[
+  {"label":"Requests in flight, L","expr":"lam*w/1000","format":"int","tone":"brand","bar":"min(1, lam*w/1000/6000)","note":"lam*w/1000 > 2000 ? 'Thread and connection pools are in real danger.' : 'Comfortable, if you have the servers.'"},
+  {"label":"Servers needed, no headroom","expr":"max(1, ceil(lam*w/1000/cap))","format":"int","tone":"amber"},
+  {"label":"Servers with 30% headroom","expr":"max(1, ceil(lam*w/1000*1.3/cap))","format":"int","tone":"green"}
+ ],
+ "presets":[
+  {"label":"Notes example: 1,000 rps at 200 ms","values":{"lam":1000,"w":200,"cap":50}},
+  {"label":"Database slows to 2 s","values":{"lam":1000,"w":2000,"cap":50}},
+  {"label":"Practice: 2,000 rps at 150 ms","values":{"lam":2000,"w":150,"cap":50}},
+  {"label":"Practice: latency jumps to 3 s","values":{"lam":2000,"w":3000,"cap":50}}
+ ],
+ "caption":"Keep λ fixed and drag W up: the number of requests in flight grows in direct proportion. A slow dependency does not just make users wait, it multiplies the concurrency your servers must hold. That is why timeouts and circuit breakers matter."
+}
+</script></div>
+</section>
+
+<section class="topic" id="percentiles">
+  <h2>Percentiles and tail latency</h2>
+  <p class="sub">Averages lie. p99 tells the truth.</p>
+
+  <p>If 99 requests take 10 ms and one takes 5 seconds, the average is about 60 ms, which describes nobody's actual experience. Percentiles fix this:</p>
+  <table>
+    <thead><tr><th>Metric</th><th>Meaning</th><th>Use it for</th></tr></thead>
+    <tbody>
+      <tr><td>p50 (median)</td><td>Half of requests are faster than this</td><td>The typical experience</td></tr>
+      <tr><td>p95</td><td>95% are faster, 1 in 20 are slower</td><td>Most dashboards and SLOs</td></tr>
+      <tr><td>p99</td><td>1 in 100 requests is slower than this</td><td>Strict SLOs, user facing APIs</td></tr>
+      <tr><td>p99.9</td><td>1 in 1,000 is slower</td><td>High value paths like checkout</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="tailpct"><script type="application/json">
+{"title":"Latency distribution explorer","hint":"Drag the sliders or pick a preset"}
+</script></div>
+
+  <h3>Why the tail matters more than you think</h3>
+  <p>When one page load fans out to many backend calls, the slowest one decides the page time. If each backend has a 1% chance of being slow and a page calls 100 of them, the chance that at least one is slow is <code>1 − 0.99<sup>100</sup> ≈ 63%</code>. So a "rare" p99 becomes the <em>common</em> experience. That's tail latency amplification, described in Google's classic paper "The Tail at Scale".</p>
+  <p>Common remedies: hedged requests (send a duplicate to another replica if the first is slow), timeouts with retries, reducing fan out, and isolating noisy neighbours.</p>
+  <div class="callout tip"><strong>Interview tip</strong><p>When you state latency NFRs, always say which percentile: "p99 under 200 ms for the feed API". It instantly sounds like someone who has run production systems.</p></div>
+</section>
+
+<section class="topic" id="recap">
+  <h2>Recap and practice questions</h2>
+  <p class="sub">Make sure these feel natural before moving to architecture and communication.</p>
+  <ul>
+    <li>Distributed systems exist because data grew in volume, velocity and veracity beyond one machine.</li>
+    <li>Vertical scaling is simple but hits cost, ceiling and SPOF limits. Horizontal scaling is elastic but brings network and consistency problems.</li>
+    <li>Assume failure: commodity hardware breaks and the network lies (the eight fallacies).</li>
+    <li>Replication gives fault tolerance and read scale, but creates replication lag and consistency questions.</li>
+    <li>Consistency is a spectrum from strong to eventual, with useful middle grounds like read your writes.</li>
+    <li>Availability = MTBF / (MTBF + MTTR). Series lowers it, parallel raises it.</li>
+    <li>CAP: partitions happen, so choose C or A per feature. PACELC adds the everyday latency vs consistency trade off.</li>
+    <li>Throughput and latency are related through Little's law, and percentiles beat averages.</li>
+  </ul>
+
+  <div class="viz" data-viz="tradeoffquiz"><script type="application/json">
+{"title":"Quick fire trade off drill","hint":"Pick an answer",
+ "questions":[
+  {"q":"A network partition splits your seat booking database. Which side of CAP do you pick for the reservation step?","choices":["CP: refuse when unsure","AP: always answer"],"answer":0,"why":"Double booking a seat costs real money and trust. Better to show <b>please retry</b> than sell 12A twice."},
+  {"q":"Instagram like counts during a partition?","choices":["CP: refuse when unsure","AP: always answer"],"answer":1,"why":"A like count that is off by a few for a second hurts nobody. A blank page does."},
+  {"q":"Replication mode for a payment ledger?","choices":["Asynchronous","Synchronous or semi synchronous"],"answer":1,"why":"Losing an acknowledged payment is unacceptable, and the extra write latency is affordable."},
+  {"q":"Replication mode for a social media feed?","choices":["Asynchronous","Synchronous"],"answer":0,"why":"Throughput and low latency matter more, and a slightly stale replica is harmless."},
+  {"q":"Early stage startup, 200 writes per second, lots of joins. How do you scale the database first?","choices":["Vertical, plus a standby replica","Shard it horizontally right away"],"answer":0,"why":"One big machine handles this easily with far less complexity. Plan sharding for when you approach the hardware ceiling."},
+  {"q":"Load balancer 99.99%, app 99.9%, database 99.95%, all in series. Overall availability?","choices":["About 99.99%","About 99.84%","About 99.95%"],"answer":1,"why":"0.9999 × 0.999 × 0.9995 ≈ 0.9984. Series always lands below the weakest component."},
+  {"q":"Two app servers, each 99% available, failing independently, either can serve. Availability?","choices":["99%","99.5%","99.99%"],"answer":2,"why":"Both must fail together: 0.01 × 0.01 = 0.0001, so 1 minus that is 99.99%."},
+  {"q":"2,000 requests per second, 150 ms average latency. How many requests are in flight?","choices":["30","300","3,000"],"answer":1,"why":"Little's law: L = λ × W = 2,000 × 0.15 = 300."},
+  {"q":"A user updates their bio, refreshes and sees the old one. Most likely cause?","choices":["A network partition","Replication lag on an async replica","A CPU spike"],"answer":1,"why":"The read hit a replica that had not caught up. Fix with read your writes: read from the leader briefly after a write."},
+  {"q":"A page calls 100 backends, each slow 1% of the time. Chance the page is slow?","choices":["About 1%","About 37%","About 63%"],"answer":2,"why":"1 minus 0.99 to the power 100 ≈ 0.63. A rare p99 becomes the common experience under fan out."}
+ ]}
+</script></div>
+
+  <details class="qa"><summary>Explain the CAP theorem in two sentences, and why "CA" systems don't really exist in distributed settings.</summary><div class="ans"><p>When a network partition splits a distributed system, each side must either reject requests to stay consistent or answer them and risk serving stale or conflicting data. Since partitions can't be prevented in a networked system, you're always choosing between CP and AP; "CA" only describes a single node system that has no network to partition.</p></div></details>
+
+  <details class="qa"><summary>Your product manager wants a ticket booking system that is "always available and never double books". How do you respond?</summary><div class="ans"><p>Explain the trade off and split by feature. Browsing shows and seat maps can be AP with caches and replicas. The actual seat reservation must be CP: use a strongly consistent store, a short lived hold or lock on the seat, and if the system can't reach consensus, show "please retry" rather than risk double booking. Users accept a retry far more easily than a cancelled ticket.</p></div></details>
+
+  <details class="qa"><summary>What's the availability of a request that passes through a load balancer (99.99%), an app tier (99.9%) and a database (99.95%) in series?</summary><div class="ans"><p>0.9999 × 0.999 × 0.9995 ≈ 0.9984, so about 99.84%, which is roughly 14 hours of downtime per year. The weakest link dominates, so add redundancy there first.</p></div></details>
+
+  <details class="qa"><summary>Two app servers each have 99% availability and fail independently. What's the availability if either can serve traffic?</summary><div class="ans"><p>1 − (0.01 × 0.01) = 0.9999, so 99.99%. Two cheap, mediocre servers in parallel beat one expensive "reliable" server, as long as their failures are really independent.</p></div></details>
+
+  <details class="qa"><summary>A user updates their bio and immediately refreshes, but sees the old bio. What happened and how do you fix it?</summary><div class="ans"><p>The write went to the leader, but the read was served by an asynchronous replica that hadn't caught up (replication lag). Fix with read your writes consistency: read from the leader for that user for a short window after a write, or track the write's version or timestamp and only read from replicas that have reached it.</p></div></details>
+
+  <details class="qa"><summary>Synchronous vs asynchronous replication: which would you use for a payment ledger and which for a social feed?</summary><div class="ans"><p>Ledger: synchronous or semi synchronous (wait for a quorum), because losing an acknowledged payment is unacceptable and the extra write latency is affordable. Feed: asynchronous, because throughput and low latency matter more and a slightly stale replica is harmless.</p></div></details>
+
+  <details class="qa"><summary>What is PACELC and why is it more useful than CAP day to day?</summary><div class="ans"><p>It extends CAP: if there's a Partition choose Availability or Consistency, Else choose Latency or Consistency. Partitions are rare, but the latency cost of strong consistency (waiting for replicas) is paid on every request, so PACELC describes the trade off you actually feel most of the time.</p></div></details>
+
+  <details class="qa"><summary>A service receives 2,000 requests per second with an average latency of 150 ms. How many requests are in flight? What if latency jumps to 3 seconds?</summary><div class="ans"><p>Little's law: 2,000 × 0.15 = 300 concurrent requests. At 3 seconds it's 6,000 concurrent requests, a 20x jump that will likely exhaust thread pools and connection pools. This is why timeouts and circuit breakers on slow dependencies are essential.</p></div></details>
+
+  <details class="qa"><summary>Why do we track p99 instead of average latency?</summary><div class="ans"><p>Averages hide outliers. The p99 shows what your unhappiest 1% of users experience, and with fan out a single page often hits many backends, so tail latency becomes the typical user experience. SLOs are therefore written as percentiles.</p></div></details>
+
+  <details class="qa"><summary>When would you choose vertical scaling over horizontal scaling?</summary><div class="ans"><p>Early stage products, workloads that are hard to partition (a relational database with lots of cross table joins and transactions), or when operational simplicity matters more than unlimited scale. Pair it with a standby replica to remove the single point of failure, and plan the move to sharding when you approach the hardware ceiling.</p></div></details>
+
+  <details class="qa"><summary>Is eventual consistency the same as "inconsistent"?</summary><div class="ans"><p>No. Eventual consistency is a guarantee: if no new writes arrive, all replicas converge to the same value. It just doesn't promise <em>when</em>. Inconsistent with no convergence guarantee would be a bug.</p></div></details>
+</section>
+
+</main>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>

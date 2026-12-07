@@ -1,0 +1,1574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phase 6 · Asynchronous Processing and Messaging</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/viz.js"></script>
+</head>
+<body data-phase="6">
+<div class="layout">
+<nav class="toc"></nav>
+<main>
+
+<div class="hero">
+  <div class="kicker">Phase 6 of 9 · Advanced</div>
+  <h1>Asynchronous Processing and Messaging</h1>
+  <p>This is the phase where your systems stop waiting on each other. We go from the simple idea of "call and wait" all the way to Kafka internals, delivery guarantees, event driven design, CQRS, event sourcing and stream processing. Almost every senior interview design leans on what you learn here.</p>
+  <div class="meta"><span>~55 min read</span><span>14 topics</span><span>Kafka deep dive</span><span>Delivery semantics</span><span>Event driven design</span></div>
+</div>
+
+<section class="topic" id="sync">
+  <h2>Synchronous communication, and why it eventually hurts</h2>
+  <p class="sub">Call, wait, get an answer. Simple, honest, and fragile under load.</p>
+
+  <p>Picture ordering coffee at a tiny counter. You place the order and you stand right there until the barista hands you the cup. You cannot do anything else in the meantime, and the person behind you cannot order until you are done. That is synchronous, or blocking, communication: the caller sends a request and is blocked until the response comes back.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You wrote that synchronous processing is "step by step (waiting till the step is completed)" and is the right choice when: the rate of requests sent roughly matches the rate they can be accepted, a transaction is being made, there is an order or sequence involved, and steps depend on previous ones. The challenges you listed: it can take a lot of time because wait time grows, if the waiting queue hits its upper limit the application crashes and causes a <em>cascading failure</em>, and it leads to performance issues. Your example had App1 sending 50 req/s to App2 which handles about 50 req/s.</p>
+  </div>
+
+  <h3>When synchronous is genuinely the right tool</h3>
+  <ul>
+    <li><strong>The user is waiting for the answer.</strong> Login, checking a balance, loading a product page. The person needs the result now.</li>
+    <li><strong>Strict ordering of dependent steps.</strong> You cannot charge a card before you know the price.</li>
+    <li><strong>Transactions.</strong> "Did the payment succeed?" needs a definite yes or no.</li>
+    <li><strong>Matched throughput.</strong> When producer and consumer run at about the same rate, a direct call adds no backlog.</li>
+  </ul>
+
+  <h3>How a cascading failure actually unfolds</h3>
+  <p>Take your example. App1 sends 50 requests per second and App2 can process about 50 per second. Everything is fine until App2 has a slow moment, maybe a garbage collection pause or a slow database query. Now each request takes longer, so App1's threads are all stuck waiting. New requests pile into App1's waiting queue. When that queue fills up, App1 starts failing too, and anyone calling App1 starts failing next. One slow service has knocked over the chain.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"Cascading failure in a synchronous chain",
+ "hint":"Pick a scenario, then play or step",
+ "width":640,"height":240,
+ "intro":"App1 receives 50 requests per second and calls App2 synchronously for each one. Pick a scenario above to see what happens.",
+ "nodes":[
+  {"id":"c","shape":"user","x":70,"y":110,"label":"Clients"},
+  {"id":"a1","x":250,"y":115,"w":130,"label":"App1","sub":"50 req/s in","tone":"brand"},
+  {"id":"a2","x":440,"y":115,"w":130,"label":"App2","sub":"handles 50 req/s","tone":"green"},
+  {"id":"db","shape":"db","x":580,"y":115,"w":70,"label":"DB","tone":"amber"}
+ ],
+ "edges":[
+  {"from":"c","to":"a1","label":"call"},
+  {"from":"a1","to":"a2","label":"call and wait"},
+  {"from":"a2","to":"db"}
+ ],
+ "scenarios":[
+  {"label":"Healthy: rates match","steps":[
+   {"caption":"A client calls App1, App1 calls App2, App2 queries the DB, and the answer travels all the way back. Every caller is <b>blocked</b> until the hop below it answers.",
+    "seq":true,"packets":[{"from":"c","to":"a1","label":"req","dur":600},{"from":"a1","to":"a2","label":"req","dur":600},{"from":"a2","to":"db","dur":500},{"from":"db","to":"a2","tone":"green","dur":500},{"from":"a2","to":"a1","label":"resp","tone":"green","dur":600},{"from":"a1","to":"c","label":"resp","tone":"green","dur":600}]},
+   {"caption":"At 50 requests per second in and 50 per second out, nobody waits long and nothing piles up. Synchronous is perfectly fine when throughputs match.",
+    "set":{"a1":{"badge":"0 waiting","badgeTone":"green"}},
+    "packets":[{"from":"c","to":"a1","count":5,"gap":260},{"from":"a1","to":"a2","count":5,"gap":260,"delay":500},{"from":"a2","to":"a1","tone":"green","count":5,"gap":260,"delay":1100,"pulse":false}]}
+  ]},
+  {"label":"App2 slows down","steps":[
+   {"caption":"App2 hits a slow moment, maybe a garbage collection pause or a slow query. It can now finish only <b>10 requests per second</b>.",
+    "set":{"a2":{"tone":"amber","sub":"GC pause · 10 req/s","badge":"slow"}}},
+   {"caption":"App1 still receives 50 per second, but only 10 get answered. Its threads are all stuck waiting on App2, so about <b>40 requests per second pile up</b> in its waiting queue.",
+    "set":{"a1":{"badge":"40 waiting","badgeTone":"amber","tone":"amber"}},
+    "packets":[{"from":"c","to":"a1","count":6,"gap":220},{"from":"a1","to":"a2","count":2,"gap":700,"delay":500}],
+    "then":{"a1":{"badge":"160 waiting"}}},
+   {"caption":"A few seconds later the waiting queue hits its upper limit. New requests are rejected and App1 now looks broken too, even though nothing is wrong with its own code.",
+    "set":{"a1":{"badge":"queue full","badgeTone":"red","tone":"red","sub":"out of threads"}},
+    "packets":[{"from":"c","to":"a1","count":4,"gap":250,"lost":true,"tone":"red"}]},
+   {"caption":"The failure travels <b>backwards</b> up the chain to the users. One slow service knocked over everything above it: a <b>cascading failure</b>.",
+    "set":{"a1":{"down":true},"c":{"tone":"red","sub":"seeing errors"}},
+    "packets":[{"from":"a1","to":"c","label":"503","tone":"red","count":3,"gap":300}]}
+  ]},
+  {"label":"Add a timeout and circuit breaker","steps":[
+   {"caption":"Same slow App2, but now App1 waits at most <b>300 ms</b> per call instead of forever. A call that takes longer is abandoned, which frees the thread.",
+    "set":{"a2":{"tone":"amber","sub":"GC pause · 10 req/s","badge":"slow"},"a1":{"sub":"timeout 300 ms"}},
+    "packets":[{"from":"c","to":"a1","count":2,"gap":400},{"from":"a1","to":"a2","count":2,"gap":400,"delay":500,"lost":true,"tone":"amber"}]},
+   {"caption":"After several timeouts in a row the <b>circuit breaker opens</b>. App1 stops calling App2 and returns a fast fallback (cached or partial data), so its threads stay free and users get something.",
+    "set":{"a1":{"badge":"breaker open","badgeTone":"amber"}},
+    "edgeSet":{"a1>a2":{"dashed":true,"tone":"red","label":"open"}},
+    "packets":[{"from":"c","to":"a1","count":3,"gap":300},{"from":"a1","to":"c","label":"fallback","tone":"amber","count":3,"gap":300,"delay":700}]},
+   {"caption":"After a cool down the breaker goes <b>half open</b> and lets one trial request through. App2 has recovered, so the breaker closes and normal traffic resumes.",
+    "set":{"a2":{"tone":"green","sub":"recovered","badge":""},"a1":{"badge":"half open","badgeTone":"blue"}},
+    "edgeSet":{"a1>a2":{"dashed":true,"tone":"blue","label":"trial"}},
+    "packets":[{"from":"a1","to":"a2","label":"trial"},{"from":"a2","to":"a1","tone":"green","delay":1100}],
+    "then":{"a1":{"badge":"closed","badgeTone":"green"}},
+    "edgeThen":{"a1>a2":{"dashed":false,"tone":"","label":"call and wait"}}}
+  ]}
+ ]
+}
+</script></div>
+
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>Whenever you draw a chain of three or more synchronous calls, say out loud: "this chain is only as available as the product of its parts, and a slow link causes cascading failure, so I will add timeouts and a circuit breaker, or move the non critical steps to a queue." That single sentence signals senior thinking. Quick math: three services at 99.9% each gives roughly 99.7% for the chain.</p>
+  </div>
+
+  <div class="viz" data-viz="calc"><script type="application/json">
+{
+ "title":"A chain is only as strong as all its links",
+ "inputs":[
+  {"id":"n","label":"Services in the synchronous chain","min":1,"max":10,"value":3},
+  {"id":"a","label":"Availability of each service","min":99,"max":99.99,"step":0.01,"value":99.9,"format":"fixed2","unit":"%"},
+  {"id":"lat","label":"Latency of each hop","min":5,"max":300,"step":5,"value":40,"format":"raw","unit":"ms"}
+ ],
+ "outputs":[
+  {"label":"Chain availability","expr":"pow(a/100,n)*100","format":"pct100","tone":"brand","bar":"pow(a/100,n)"},
+  {"label":"Downtime per month","expr":"(1-pow(a/100,n))*30*86400","format":"time","tone":"red","note":"'versus '+round((1-a/100)*30*1440)+' min for one service alone'"},
+  {"label":"End to end latency","expr":"n*lat/1000","format":"time","tone":"amber","note":"'every hop adds its wait to the user'"}
+ ],
+ "presets":[
+  {"label":"Your three service chain","values":{"n":3,"a":99.9,"lat":40}},
+  {"label":"Deep microservice chain","values":{"n":8,"a":99.9,"lat":60}},
+  {"label":"Four nines everywhere","values":{"n":5,"a":99.99,"lat":20}}
+ ],
+ "caption":"Availabilities multiply and latencies add up. That is why long synchronous chains are fragile, and why non critical hops belong on a queue."
+}
+</script></div>
+</section>
+
+<section class="topic" id="async">
+  <h2>Asynchronous communication</h2>
+  <p class="sub">Drop the request off, get a receipt, carry on with your life.</p>
+
+  <p>Now think of a dry cleaner. You hand over your shirt, they give you a ticket, and you leave. Later they text you, or you come back with the ticket. Nobody stood around waiting. That is asynchronous communication: the sender hands off the work and continues without blocking on the result.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You wrote "Asynchronous · scale the systems well" and listed two moments to use it: when two interacting applications have <em>different throughputs</em>, and when the <em>same call has to be made to many apps</em>, which would waste resources if done one by one (your fan out drawing with one App sending data to App1, App2, App3, App4). You noted there are multiple approaches in practice: the callback approach and the messaging system or publisher subscriber approach.</p>
+  </div>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"The same load, now with a queue in the middle",
+ "hint":"Pick a scenario",
+ "width":640,"height":290,
+ "intro":"App1 no longer calls the workers directly. It drops each job on a queue and answers the client immediately.",
+ "nodes":[
+  {"id":"c","shape":"user","x":65,"y":140,"label":"Clients"},
+  {"id":"api","x":200,"y":150,"label":"App1","sub":"web API","tone":"brand"},
+  {"id":"q","shape":"queue","x":360,"y":150,"w":110,"label":"Queue","tone":"amber"},
+  {"id":"w1","x":540,"y":70,"label":"Worker 1","tone":"green"},
+  {"id":"w2","x":540,"y":150,"label":"Worker 2","tone":"green"},
+  {"id":"w3","x":540,"y":230,"label":"Worker 3","tone":"green","hidden":true}
+ ],
+ "edges":[
+  {"from":"c","to":"api"},
+  {"from":"api","to":"q","label":"enqueue"},
+  {"from":"q","to":"w1"},{"from":"q","to":"w2"},{"from":"q","to":"w3"}
+ ],
+ "scenarios":[
+  {"label":"Burst is buffered","steps":[
+   {"caption":"App1 accepts the request, puts a message on the queue and replies right away with <b>202 Accepted</b>. The user waits only for the enqueue, a few milliseconds.",
+    "packets":[{"from":"c","to":"api","label":"job"},{"from":"api","to":"q","label":"job","delay":900},{"from":"api","to":"c","label":"202","tone":"green","delay":1000}]},
+   {"caption":"A burst arrives: 50 jobs per second in, while the workers finish 20 per second. The extra does not crash anything, it simply <b>waits in the queue</b>.",
+    "set":{"q":{"badge":"backlog 30","badgeTone":"amber"}},
+    "packets":[{"from":"c","to":"api","count":6,"gap":200},{"from":"api","to":"q","count":6,"gap":200,"delay":600},{"from":"q","to":"w1","count":2,"gap":700,"delay":1300},{"from":"q","to":"w2","count":2,"gap":700,"delay":1600}]},
+   {"caption":"When the burst passes, the workers drain the backlog at their own pace. Different throughputs on each side are now absorbed by the buffer instead of breaking the caller.",
+    "packets":[{"from":"q","to":"w1","count":3,"gap":350},{"from":"q","to":"w2","count":3,"gap":350,"delay":150}],
+    "then":{"q":{"badge":"empty","badgeTone":"green"}}}
+  ]},
+  {"label":"Workers are down","steps":[
+   {"caption":"Both workers are down for a deploy. With a synchronous call, the user would get an error right now.",
+    "set":{"w1":{"down":true},"w2":{"down":true}}},
+   {"caption":"With a queue, App1 keeps accepting work and replying 202. The messages are stored durably and simply wait for a consumer.",
+    "packets":[{"from":"c","to":"api","count":3,"gap":300},{"from":"api","to":"q","count":3,"gap":300,"delay":700},{"from":"api","to":"c","label":"202","tone":"green","delay":1200}],
+    "then":{"q":{"badge":"6 waiting","badgeTone":"amber"}}},
+   {"caption":"The workers come back and we even add a third one. They pull the waiting messages and catch up. Nothing was lost: the two sides are <b>decoupled in time</b>.",
+    "set":{"w1":{"down":false},"w2":{"down":false},"w3":{"hidden":false,"badge":"new"}},
+    "packets":[{"from":"q","to":"w1","count":2,"gap":400},{"from":"q","to":"w2","count":2,"gap":400,"delay":130},{"from":"q","to":"w3","count":2,"gap":400,"delay":260}],
+    "then":{"q":{"badge":"empty","badgeTone":"green"}}}
+  ]},
+  {"label":"Same call to many apps","steps":[
+   {"caption":"Your second case: the same data must reach several apps. Instead of calling each one in turn, App1 publishes <b>once</b> to a topic.",
+    "set":{"q":{"label":"Topic"},"w1":{"label":"App2","sub":"email"},"w2":{"label":"App3","sub":"search"},"w3":{"hidden":false,"label":"App4","sub":"analytics"}},
+    "packets":[{"from":"c","to":"api","label":"event"},{"from":"api","to":"q","label":"event","delay":900}]},
+   {"caption":"Every subscriber gets its own copy, in parallel. App1 did one fast write instead of three slow calls, and adding a fifth app needs no change to App1 at all.",
+    "set":{"q":{"label":"Topic"},"w1":{"label":"App2","sub":"email"},"w2":{"label":"App3","sub":"search"},"w3":{"hidden":false,"label":"App4","sub":"analytics"}},
+    "packets":[{"from":"q","to":"w1","label":"copy"},{"from":"q","to":"w2","label":"copy"},{"from":"q","to":"w3","label":"copy"}]}
+  ]}
+ ]
+}
+</script></div>
+
+  <table>
+    <thead><tr><th>Aspect</th><th>Synchronous</th><th>Asynchronous</th></tr></thead>
+    <tbody>
+      <tr><td>Caller waits?</td><td>Yes, blocked until the response</td><td>No, gets an acknowledgement and moves on</td></tr>
+      <tr><td>Coupling</td><td>Tight in time: both must be up at once</td><td>Loose: the receiver can be down for a while</td></tr>
+      <tr><td>Throughput mismatch</td><td>Breaks things</td><td>Absorbed by a buffer</td></tr>
+      <tr><td>Latency for the user</td><td>The full processing time</td><td>Just the time to enqueue</td></tr>
+      <tr><td>Complexity</td><td>Low, easy to debug</td><td>Higher: retries, duplicates, ordering, monitoring lag</td></tr>
+      <tr><td>Consistency</td><td>Immediate</td><td>Usually eventual</td></tr>
+      <tr><td>Typical tools</td><td>HTTP, gRPC calls</td><td>Queues, Kafka, webhooks, callbacks</td></tr>
+    </tbody>
+  </table>
+
+  <h3>A simple test for "should this be async?"</h3>
+  <p>Ask: <em>does the user need this result before we can respond to them?</em> If not, push it to a queue. Sending a welcome email, generating a thumbnail, updating a search index, recalculating recommendations, sending notifications, writing analytics events: all of these can happen a moment later and nobody will notice.</p>
+
+  <div class="callout warn"><strong>Common mistake</strong>
+    <p>Making everything async because it "scales". If the user is staring at a spinner waiting on the result, an async hop only adds latency and failure modes. Async shines for work that is slow, bursty, fan out shaped, or not needed for the immediate response.</p>
+  </div>
+</section>
+
+<section class="topic" id="callback">
+  <h2>The callback approach with a job id</h2>
+  <p class="sub">"I got your request, here is a ticket number, I will tell you when it is ready."</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>Your diagram showed: (i) the User triggers a heavy job on the App that has a high waiting time, (ii) the App immediately returns a <strong>job id</strong> as the response, and (iii) when the job finishes, the result comes back keyed by that job id as a <strong>callback</strong>.</p>
+  </div>
+
+  <div class="flow">
+    <span class="box">User</span><span class="arrow">1 · start job →</span>
+    <span class="box alt">App</span><span class="arrow">2 · 202 Accepted, jobId=42 →</span>
+    <span class="box">User</span><span class="arrow">3 · later: result for 42 →</span>
+    <span class="box">User</span>
+  </div>
+
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Polling a status endpoint","text":"The client keeps asking until the answer is ready.","viz":"sequence","opts":{
+  "title":"Callback by polling",
+  "actors":[{"id":"u","label":"User"},{"id":"a","label":"App","tone":"blue"},{"id":"w","label":"Worker","tone":"green"}],
+  "messages":[
+   {"from":"u","to":"a","label":"POST /reports","note":"The user asks for a heavy job, say a yearly sales report that takes two minutes."},
+   {"from":"a","to":"w","label":"enqueue job 42","note":"The App does not do the work itself. It drops the job on a queue for a worker."},
+   {"from":"a","to":"u","label":"202 Accepted · jobId=42","dashed":true,"tone":"green","note":"Immediately, the App answers with a <b>job id</b>. The user's request took milliseconds, not minutes."},
+   {"from":"u","to":"a","label":"GET /jobs/42","note":"A few seconds later the client checks the status."},
+   {"from":"a","to":"u","label":"status: running","dashed":true,"tone":"amber","note":"Not ready yet, so the client waits and asks again. Simple, but most of these checks are wasted."},
+   {"from":"w","to":"a","label":"job 42 done, file stored","tone":"green","note":"The worker finishes and records the result against job id 42."},
+   {"from":"u","to":"a","label":"GET /jobs/42","note":"The next poll comes in."},
+   {"from":"a","to":"u","label":"status: done · result URL","dashed":true,"tone":"green","note":"Done. The response is keyed by the same job id, so the client knows exactly which job finished."}
+  ]}},
+ {"label":"Webhook","text":"The server calls the client back when the job is finished.","viz":"sequence","opts":{
+  "title":"Callback by webhook",
+  "actors":[{"id":"u","label":"Client server"},{"id":"a","label":"App","tone":"blue"},{"id":"w","label":"Worker","tone":"green"}],
+  "messages":[
+   {"from":"u","to":"a","label":"POST /exports + callback URL","note":"The client registers where it wants to be told, for example https://shop.example/hooks."},
+   {"from":"a","to":"u","label":"202 Accepted · jobId=42","dashed":true,"tone":"green","note":"Again a job id comes back immediately."},
+   {"from":"a","to":"w","label":"enqueue job 42","note":"The work happens in the background."},
+   {"from":"w","to":"a","label":"job 42 finished","tone":"green","note":"The worker reports completion."},
+   {"from":"a","to":"u","label":"POST callback: job 42 done","note":"The App calls the client's URL with the result, <b>signed</b> so the client can verify it really came from the App. This is how Stripe and GitHub notify you."},
+   {"from":"u","to":"a","label":"200 OK","dashed":true,"tone":"green","note":"The client acknowledges. If it had answered with an error or timed out, the App would <b>retry with backoff</b>, so the handler must be idempotent."}
+  ]}},
+ {"label":"Push over a live connection","text":"An open WebSocket or server sent events stream delivers the result the moment it exists.","viz":"sequence","opts":{
+  "title":"Callback by push",
+  "actors":[{"id":"u","label":"Browser"},{"id":"a","label":"App","tone":"blue"},{"id":"w","label":"Worker","tone":"green"}],
+  "messages":[
+   {"from":"u","to":"a","label":"open WebSocket","note":"The page keeps one live connection to the App."},
+   {"from":"u","to":"a","label":"start video processing","note":"The user uploads a video and asks for it to be processed."},
+   {"from":"a","to":"u","label":"jobId=42","dashed":true,"tone":"green","note":"A job id comes back, and the page shows a progress bar for job 42."},
+   {"from":"w","to":"a","label":"job 42 at 50%","tone":"amber","note":"The worker reports progress along the way."},
+   {"from":"a","to":"u","label":"push: job 42 at 50%","dashed":true,"tone":"amber","note":"The App pushes it straight to the browser. No polling."},
+   {"from":"w","to":"a","label":"job 42 done","tone":"green","note":"Processing completes."},
+   {"from":"a","to":"u","label":"push: job 42 ready","dashed":true,"tone":"green","note":"The result arrives the instant it exists, which is ideal when the user has the screen open."}
+  ]}}
+]}
+</script></div>
+  <p>There are three common ways for the result to come back:</p>
+  <div class="grid2">
+    <div class="card"><h4>Polling a status endpoint</h4><p>Client calls <code>GET /jobs/42</code> every few seconds until it says done. Simple, works everywhere, a bit wasteful.</p></div>
+    <div class="card"><h4>Webhook</h4><p>Client registers a URL, server sends an HTTP POST to it when the job finishes. This is how Stripe and GitHub notify you. You must retry failed deliveries and verify signatures.</p></div>
+    <div class="card"><h4>Push over a live connection</h4><p>WebSocket or server sent events push the result the moment it is ready. Great for apps with a screen open.</p></div>
+  </div>
+
+  <p>Real examples: video upload processing on YouTube, generating a large report, exporting your data from a social network, running a long machine learning job. The HTTP status <code>202 Accepted</code> is the honest response here: "I accepted it, it is not done yet."</p>
+</section>
+
+<section class="topic" id="queue-vs-pubsub">
+  <h2>Message queues versus publish subscribe</h2>
+  <p class="sub">One letter to one person, or one announcement to a whole room.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You drew a <strong>Publisher</strong> (creates the data) putting a message into a <strong>Topic / Queue</strong>, and <strong>Consumers</strong> (consume the data) reading from it, and called it the Messaging System or Publisher Subscriber approach. Later you described two types of messaging: <strong>P2P (peer to peer) messaging, one to one</strong>, App1 to App2, and <strong>broadcasting messaging, one to many</strong>, App1 to App2, App3, App4.</p>
+  </div>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Point to point queue","text":"Queues spread work: each message goes to exactly one of the competing workers.","viz":"flow","opts":{
+  "title":"Competing consumers on a queue",
+  "width":640,"height":290,
+  "nodes":[
+   {"id":"p","x":80,"y":150,"label":"Producer","tone":"brand"},
+   {"id":"q","shape":"queue","x":260,"y":150,"w":110,"label":"Queue","tone":"amber"},
+   {"id":"a","x":500,"y":65,"label":"Worker A","tone":"green"},
+   {"id":"b","x":500,"y":150,"label":"Worker B","tone":"green"},
+   {"id":"c","x":500,"y":235,"label":"Worker C","tone":"green"}
+  ],
+  "edges":[{"from":"p","to":"q"},{"from":"q","to":"a"},{"from":"q","to":"b"},{"from":"q","to":"c"}],
+  "steps":[
+   {"caption":"The producer drops three jobs, m1, m2 and m3, onto the queue.",
+    "packets":[{"from":"p","to":"q","label":"m1"},{"from":"p","to":"q","label":"m2","delay":300},{"from":"p","to":"q","label":"m3","delay":600}],
+    "then":{"q":{"badge":"3 waiting"}}},
+   {"caption":"The workers <b>compete</b>: m1 goes to A, m2 to B, m3 to C. Each message is handled by exactly one worker, so adding workers spreads the load.",
+    "packets":[{"from":"q","to":"a","label":"m1"},{"from":"q","to":"b","label":"m2","delay":250},{"from":"q","to":"c","label":"m3","delay":500}],
+    "then":{"q":{"badge":"in flight"}}},
+   {"caption":"Each worker <b>acknowledges</b> when done, and only then is the message deleted from the queue. There is nothing left to replay later.",
+    "packets":[{"from":"a","to":"q","label":"ack","tone":"green"},{"from":"b","to":"q","label":"ack","tone":"green","delay":200},{"from":"c","to":"q","label":"ack","tone":"green","delay":400}],
+    "then":{"q":{"badge":"empty","badgeTone":"green"}}},
+   {"caption":"If worker B dies before acknowledging m4, the broker never got an ack, so m4 becomes visible again and worker A picks it up. Nothing is lost.",
+    "set":{"q":{"badge":""}},
+    "packets":[{"from":"q","to":"b","label":"m4","lost":true},{"from":"q","to":"a","label":"m4 again","delay":1400}],
+    "then":{"b":{"down":true}}}
+  ]}},
+ {"label":"Publish subscribe","text":"Topics spread news: every subscriber gets its own copy.","viz":"flow","opts":{
+  "title":"Broadcast to every subscriber",
+  "width":640,"height":300,
+  "nodes":[
+   {"id":"p","x":80,"y":150,"label":"Publisher","tone":"brand"},
+   {"id":"t","shape":"queue","x":250,"y":150,"w":110,"label":"Topic","tone":"amber"},
+   {"id":"e","x":500,"y":45,"label":"Email","tone":"green"},
+   {"id":"s","x":500,"y":115,"label":"Search","tone":"green"},
+   {"id":"an","x":500,"y":185,"label":"Analytics","tone":"green"},
+   {"id":"f","x":500,"y":255,"label":"Fraud check","tone":"blue","hidden":true}
+  ],
+  "edges":[{"from":"p","to":"t"},{"from":"t","to":"e"},{"from":"t","to":"s"},{"from":"t","to":"an"},{"from":"t","to":"f","dashed":true}],
+  "steps":[
+   {"caption":"The publisher announces one fact: <code>OrderPlaced</code>.",
+    "packets":[{"from":"p","to":"t","label":"order 7"}]},
+   {"caption":"The topic hands a <b>copy to every subscriber</b>. Email sends a receipt, Search indexes the order, Analytics counts it. They all run independently.",
+    "packets":[{"from":"t","to":"e","label":"copy"},{"from":"t","to":"s","label":"copy"},{"from":"t","to":"an","label":"copy"}]},
+   {"caption":"A new team wants to screen orders for fraud. They simply subscribe. The publisher's code does not change at all.",
+    "set":{"f":{"hidden":false,"badge":"new"}}},
+   {"caption":"The next event reaches all four subscribers, including the new one.",
+    "packets":[{"from":"p","to":"t","label":"order 8"},{"from":"t","to":"e","delay":1000},{"from":"t","to":"s","delay":1000},{"from":"t","to":"an","delay":1000},{"from":"t","to":"f","delay":1000,"tone":"blue"}]}
+  ]}},
+ {"label":"Kafka does both","text":"Inside one consumer group Kafka acts like a queue; across groups it acts like publish subscribe.","viz":"flow","opts":{
+  "title":"Consumer groups give you both models",
+  "width":640,"height":300,
+  "zones":[{"x":395,"y":20,"w":200,"h":160,"label":"Group billing","tone":"green"},{"x":395,"y":200,"w":200,"h":85,"label":"Group analytics","tone":"blue"}],
+  "nodes":[
+   {"id":"p","x":80,"y":150,"label":"Producer","tone":"brand"},
+   {"id":"t","shape":"queue","x":250,"y":150,"w":120,"label":"orders topic","tone":"amber"},
+   {"id":"c1","x":495,"y":70,"label":"C1","sub":"owns P0","tone":"green"},
+   {"id":"c2","x":495,"y":140,"label":"C2","sub":"owns P1","tone":"green"},
+   {"id":"c3","x":495,"y":250,"label":"C3","sub":"owns P0 and P1","tone":"blue"}
+  ],
+  "edges":[{"from":"p","to":"t"},{"from":"t","to":"c1"},{"from":"t","to":"c2"},{"from":"t","to":"c3"}],
+  "steps":[
+   {"caption":"Message m1 lands in partition P0. Inside group billing, only C1 gets it (queue behaviour). Group analytics also gets it, through C3 (pub sub behaviour).",
+    "packets":[{"from":"p","to":"t","label":"m1 · P0"},{"from":"t","to":"c1","label":"m1","delay":1000},{"from":"t","to":"c3","label":"m1","tone":"blue","delay":1000}]},
+   {"caption":"Message m2 lands in P1. Billing hands it to C2, its other member, so the two share the work. Analytics still sees everything.",
+    "packets":[{"from":"p","to":"t","label":"m2 · P1"},{"from":"t","to":"c2","label":"m2","delay":1000},{"from":"t","to":"c3","label":"m2","tone":"blue","delay":1000}]},
+   {"caption":"Each group keeps its <b>own offsets</b>, so a slow analytics group never holds back billing. That is why Kafka can do both P2P and broadcasting."}
+  ]}}
+]}
+</script></div>
+
+  <table>
+    <thead><tr><th></th><th>Message queue (point to point)</th><th>Publish subscribe (broadcast)</th></tr></thead>
+    <tbody>
+      <tr><td>Who receives a message</td><td>One consumer out of many competing consumers</td><td>Every subscriber group</td></tr>
+      <tr><td>Main purpose</td><td>Distribute work, smooth load</td><td>Notify many independent systems of an event</td></tr>
+      <tr><td>After consumption</td><td>Message usually deleted once acknowledged</td><td>Kept for others, often kept for a retention period</td></tr>
+      <tr><td>Example</td><td>Image resize jobs, email sending jobs</td><td>"OrderPlaced" consumed by billing, shipping, analytics</td></tr>
+      <tr><td>Classic tools</td><td>RabbitMQ queues, SQS, ActiveMQ</td><td>Kafka topics, SNS, Google Pub/Sub, RabbitMQ fanout exchanges</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout info"><strong>Real world</strong>
+    <p>Kafka blurs the line beautifully. Inside one <em>consumer group</em> the partitions are shared out, so it behaves like a work queue. Across different consumer groups every group sees every message, so it behaves like publish subscribe. That is exactly why your notes say "Kafka can do both P2P and broadcasting."</p>
+  </div>
+
+  <h3>Why put a broker in the middle at all?</h3>
+  <ul>
+    <li><strong>Decoupling:</strong> the producer does not know or care who consumes.</li>
+    <li><strong>Buffering:</strong> bursts are absorbed instead of crashing the slow side.</li>
+    <li><strong>Durability:</strong> if a consumer is down, messages wait for it.</li>
+    <li><strong>Independent scaling:</strong> add consumers when lag grows.</li>
+    <li><strong>Fan out for free:</strong> new subscribers plug in without touching the producer.</li>
+  </ul>
+</section>
+
+<section class="topic" id="brokers-compared">
+  <h2>The messaging systems landscape</h2>
+  <p class="sub">Knowing which tool fits which job is half the interview answer.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You listed Java Tibco, AMQ, RabbitMQ, SQS and Kafka, calling Kafka the market leader and a robust distributed messaging system. You also noted that every cloud provider has its own messaging system, offered in two ways: as a <strong>messaging service (PaaS)</strong> or as a <strong>Kafka cluster you run yourself (IaaS)</strong>.</p>
+  </div>
+
+  <table>
+    <thead><tr><th>System</th><th>Model</th><th>Strengths</th><th>Watch out for</th><th>Reach for it when</th></tr></thead>
+    <tbody>
+      <tr><td><strong>TIBCO EMS</strong></td><td>JMS queues and topics</td><td>Enterprise support, mature in banks and telecom</td><td>Commercial licensing, older ecosystem</td><td>Large legacy enterprise integration</td></tr>
+      <tr><td><strong>ActiveMQ</strong></td><td>JMS broker, queues and topics</td><td>Standard Java messaging, many protocols</td><td>Throughput far below Kafka</td><td>Java shops needing classic JMS</td></tr>
+      <tr><td><strong>RabbitMQ</strong></td><td>Smart broker, exchanges route to queues</td><td>Flexible routing, per message acks, priorities, low latency</td><td>Messages deleted after ack, so no replay; huge backlogs hurt it</td><td>Task queues, complex routing, RPC style work</td></tr>
+      <tr><td><strong>Amazon SQS</strong></td><td>Fully managed queue</td><td>Zero ops, scales automatically, built in DLQ, visibility timeout</td><td>Standard queues are at least once and only best effort order; FIFO queues have lower throughput</td><td>Decoupling services on AWS with no ops team</td></tr>
+      <tr><td><strong>Apache Kafka</strong></td><td>Distributed commit log</td><td>Massive throughput, replay, retention, ordering per partition, stream processing ecosystem</td><td>Operational weight, partition planning, no per message routing</td><td>Event streaming, data pipelines, event sourcing, logs and metrics</td></tr>
+      <tr><td><strong>Apache Pulsar</strong></td><td>Log, with storage separated (BookKeeper)</td><td>Multi tenancy, geo replication, both queue and stream semantics</td><td>More moving parts, smaller community</td><td>Multi tenant platforms needing tiered storage</td></tr>
+      <tr><td><strong>Google Pub/Sub</strong></td><td>Managed publish subscribe</td><td>Global, serverless, push or pull delivery</td><td>At least once by default, ordering only with ordering keys</td><td>GCP workloads wanting zero ops pub sub</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"RabbitMQ: smart routing","text":"An exchange routes each message to queues by its routing key, and the message is deleted once acknowledged.","viz":"flow","opts":{
+  "title":"RabbitMQ topic exchange",
+  "width":640,"height":290,
+  "nodes":[
+   {"id":"p","x":75,"y":145,"label":"Producer","tone":"brand"},
+   {"id":"x","x":245,"y":145,"w":120,"label":"Exchange","sub":"topic routing","tone":"blue"},
+   {"id":"eu","shape":"queue","x":430,"y":60,"w":120,"label":"EU orders","tone":"amber"},
+   {"id":"us","shape":"queue","x":430,"y":145,"w":120,"label":"US orders","tone":"amber"},
+   {"id":"au","shape":"queue","x":430,"y":230,"w":120,"label":"Audit","tone":"amber"},
+   {"id":"c","x":580,"y":60,"w":90,"label":"EU worker","tone":"green"}
+  ],
+  "edges":[{"from":"p","to":"x"},{"from":"x","to":"eu","label":"order.eu"},{"from":"x","to":"us","label":"order.us"},{"from":"x","to":"au","label":"order.#"},{"from":"eu","to":"c"}],
+  "steps":[
+   {"caption":"A message with routing key <code>order.eu</code> arrives. The exchange matches it against each queue's binding: the EU queue and the audit queue (bound to <code>order.#</code>) both match.",
+    "packets":[{"from":"p","to":"x","label":"order.eu"},{"from":"x","to":"eu","delay":1000},{"from":"x","to":"au","delay":1000}]},
+   {"caption":"A message keyed <code>order.us</code> goes to the US queue and the audit queue. The broker is smart, the consumers stay simple.",
+    "packets":[{"from":"p","to":"x","label":"order.us"},{"from":"x","to":"us","delay":1000},{"from":"x","to":"au","delay":1000}]},
+   {"caption":"The EU worker receives its message (RabbitMQ <b>pushes</b> it, up to a prefetch limit) and acknowledges. The message is then deleted: no replay later.",
+    "packets":[{"from":"eu","to":"c","label":"push"},{"from":"c","to":"eu","label":"ack","tone":"green","delay":1100}],
+    "then":{"eu":{"badge":"deleted","badgeTone":"muted"}}}
+  ]}},
+ {"label":"Amazon SQS: visibility timeout","text":"A received message hides for a while instead of being deleted, and comes back if nobody deletes it.","viz":"flow","opts":{
+  "title":"SQS visibility timeout and DLQ",
+  "width":640,"height":290,
+  "nodes":[
+   {"id":"p","x":75,"y":145,"label":"Producer","tone":"brand"},
+   {"id":"q","shape":"queue","x":250,"y":145,"w":110,"label":"SQS queue","tone":"amber"},
+   {"id":"a","x":470,"y":60,"label":"Worker A","tone":"green"},
+   {"id":"b","x":470,"y":145,"label":"Worker B","tone":"green"},
+   {"id":"d","shape":"queue","x":470,"y":235,"w":130,"label":"Dead letter queue","tone":"red"}
+  ],
+  "edges":[{"from":"p","to":"q"},{"from":"q","to":"a"},{"from":"q","to":"b"},{"from":"q","to":"d","dashed":true}],
+  "steps":[
+   {"caption":"Worker A receives m1. SQS does not delete it, it makes it <b>invisible</b> for the visibility timeout, say 30 seconds.",
+    "packets":[{"from":"p","to":"q","label":"m1"},{"from":"q","to":"a","label":"m1","delay":1000}],
+    "then":{"q":{"badge":"m1 hidden 30 s","badgeTone":"muted"}}},
+   {"caption":"Worker A crashes before it calls DeleteMessage.",
+    "set":{"a":{"down":true}}},
+   {"caption":"The 30 seconds pass, m1 becomes visible again and worker B receives it. B finishes and deletes it. This is why SQS standard queues are <b>at least once</b>.",
+    "set":{"q":{"badge":"m1 visible"}},
+    "packets":[{"from":"q","to":"b","label":"m1"},{"from":"b","to":"q","label":"delete","tone":"green","delay":1100}],
+    "then":{"q":{"badge":"","badgeTone":""}}},
+   {"caption":"A message that keeps failing is received again and again. Once its receive count passes <code>maxReceiveCount</code>, SQS moves it to the dead letter queue automatically.",
+    "packets":[{"from":"q","to":"b","label":"m9","lost":true},{"from":"q","to":"b","label":"m9","lost":true,"delay":900},{"from":"q","to":"d","label":"m9","tone":"red","delay":1900,"stay":true}]}
+  ]}},
+ {"label":"Kafka: replayable log","text":"Reading does not delete anything, so a brand new consumer can start from the very beginning.","viz":"flow","opts":{
+  "title":"Kafka keeps the log",
+  "width":640,"height":280,
+  "nodes":[
+   {"id":"p","x":75,"y":140,"label":"Producer","tone":"brand"},
+   {"id":"t","shape":"queue","x":250,"y":140,"w":120,"label":"orders log","sub":"7 day retention","tone":"amber"},
+   {"id":"b","x":480,"y":70,"label":"Billing","sub":"at offset 9000","tone":"green"},
+   {"id":"s","x":480,"y":210,"label":"New search","sub":"from offset 0","tone":"blue","hidden":true}
+  ],
+  "edges":[{"from":"p","to":"t"},{"from":"t","to":"b"},{"from":"t","to":"s"}],
+  "steps":[
+   {"caption":"Billing has been consuming for days and has read up to offset 9000. Every record is still on disk until retention expires.",
+    "packets":[{"from":"p","to":"t","count":3,"gap":300},{"from":"t","to":"b","count":3,"gap":300,"delay":900}]},
+   {"caption":"A brand new search service is launched and needs all past orders. It starts its own consumer group at <b>offset 0</b>.",
+    "set":{"s":{"hidden":false,"badge":"new"}}},
+   {"caption":"It replays the whole history at full speed, without slowing billing down and without the producer resending anything. This replay is the classic reason to pick Kafka.",
+    "packets":[{"from":"t","to":"s","count":8,"gap":150,"tone":"blue"},{"from":"t","to":"b","delay":600}],
+    "then":{"s":{"sub":"caught up"}}}
+  ]}}
+]}
+</script></div>
+
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>A clean rule of thumb: <strong>"RabbitMQ or SQS when I want a job queue, Kafka when I want a durable, replayable stream of events that many teams read."</strong> Then justify it by the requirement, for example "I need to replay the last 7 days of events into a new search index, so Kafka."</p>
+  </div>
+</section>
+
+<section class="topic" id="kafka-basics">
+  <h2>Kafka from the ground up</h2>
+  <p class="sub">An append only log, split into partitions, copied across machines.</p>
+
+  <p>The best mental model for Kafka is a notebook where you only ever write on the next empty line. You never erase or edit. Readers keep a bookmark of which line they have read up to. That is it. Everything else in Kafka is about making that notebook huge, fast and impossible to lose.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You wrote: <strong>Producer</strong> creates messages, <strong>Consumer</strong> reads messages, <strong>Topic</strong> with an <strong>offset</strong> which is an index to maintain order. Kafka is a distributed system that can pull a large amount of data, so it is used in Big Data processing to create pipelines. You also noted you can increase the duration for which data is persisted, so Kafka can act like a database system, and that it uses TCP connections.</p>
+  </div>
+
+  <h3>The vocabulary</h3>
+  <div class="grid2">
+    <div class="card"><h4>Broker</h4><p>A Kafka server. A cluster has several brokers so data and load are spread out.</p></div>
+    <div class="card"><h4>Topic</h4><p>A named stream of related events, like <code>orders</code> or <code>driver-locations</code>.</p></div>
+    <div class="card"><h4>Partition</h4><p>A topic is split into partitions. Each partition is one ordered, append only log living on a broker. Partitions are the unit of parallelism.</p></div>
+    <div class="card"><h4>Offset</h4><p>The position of a message inside one partition: 0, 1, 2, 3 and so on. Consumers remember their offset per partition.</p></div>
+    <div class="card"><h4>Producer</h4><p>Writes records. It picks a partition, usually by hashing the record key.</p></div>
+    <div class="card"><h4>Consumer group</h4><p>A set of consumers sharing the work. Each partition is read by exactly one consumer in the group at a time.</p></div>
+  </div>
+
+  <div class="viz" data-viz="kafkagroups"><script type="application/json">
+{"title":"Play with partitions, keys and consumer groups","hint":"Send keys, add or remove consumers"}
+</script></div>
+
+  <h3>Why the pull model</h3>
+  <p>Kafka consumers <strong>pull</strong> records from brokers in batches, at their own pace. Brokers do not push. This is a quiet superpower: a slow consumer simply falls behind (we call that <em>consumer lag</em>) instead of being flooded, and a fast consumer can grab big batches for efficiency. RabbitMQ, by contrast, pushes messages to consumers with a prefetch limit.</p>
+
+  <div class="viz" data-viz="sequence"><script type="application/json">
+{
+ "title":"Produce, fetch, commit: one full round",
+ "actors":[{"id":"p","label":"Producer"},{"id":"b","label":"Broker (P0)","tone":"amber"},{"id":"c","label":"Consumer","tone":"green"}],
+ "messages":[
+  {"from":"p","to":"b","label":"produce batch: 3 records","note":"The producer hashes each key to pick a partition, collects records into a <b>batch</b>, compresses it and sends it to the partition leader over TCP."},
+  {"from":"b","to":"b","label":"append at offsets 4, 5, 6","note":"The broker appends the batch to the end of the P0 log file. Sequential disk writes, no random seeks."},
+  {"from":"b","to":"p","label":"ack · base offset 4","dashed":true,"tone":"green","note":"Once the batch is safely stored (how safely depends on the <code>acks</code> setting), the producer gets an acknowledgement."},
+  {"from":"c","to":"b","label":"fetch P0 from offset 4","note":"The consumer <b>pulls</b>. It says where it wants to start; the broker does not track which messages were sent to whom."},
+  {"from":"b","to":"c","label":"records 4, 5, 6","dashed":true,"tone":"green","note":"The broker streams the records straight from the page cache to the socket (zero copy)."},
+  {"from":"c","to":"c","label":"process the batch","note":"The consumer does its work at its own pace. If it is slow, it simply falls behind: that gap is consumer lag."},
+  {"from":"c","to":"b","label":"commit offset 7","tone":"blue","note":"The consumer commits the <b>next</b> offset it wants to read, 7. If it restarts, it resumes from 7."},
+  {"from":"c","to":"b","label":"fetch P0 from offset 7","note":"It asks for more right away."},
+  {"from":"b","to":"c","label":"nothing new, waited up to 500 ms","dashed":true,"tone":"muted","note":"With no new data, the broker holds the request open briefly (long polling) instead of making the consumer spin."}
+ ]
+}
+</script></div>
+
+  <h3>Why it is so fast</h3>
+  <ul>
+    <li><strong>Sequential disk writes.</strong> Appending to the end of a file is extremely fast, even on spinning disks.</li>
+    <li><strong>Page cache.</strong> Kafka leans on the operating system's memory cache rather than its own.</li>
+    <li><strong>Zero copy.</strong> Data goes from disk cache to the network socket without being copied through the application.</li>
+    <li><strong>Batching and compression.</strong> Many records travel together, compressed as one unit.</li>
+    <li><strong>Partitions.</strong> More partitions spread across more brokers means more parallel reads and writes.</li>
+  </ul>
+
+  <h3>Retention: why Kafka can act like a database</h3>
+  <p>Unlike a classic queue, reading a message does not delete it. Kafka keeps records for a configured time (say 7 days) or size, or forever with <strong>log compaction</strong>, which keeps only the latest value per key. That lets a brand new service replay history from offset 0, lets you fix a bug and reprocess, and lets Kafka serve as the source of truth in event sourcing. Your note was spot on.</p>
+
+  <div class="callout info"><strong>Real world</strong>
+    <p>LinkedIn built Kafka for activity tracking and now pushes trillions of messages a day through it. Uber uses it for trip events and driver location streams, and Netflix uses it as the backbone of its data pipeline into analytics.</p>
+  </div>
+</section>
+
+<section class="topic" id="kafka-replication">
+  <h2>Kafka replication, durability and the truth about "no message loss"</h2>
+  <p class="sub">Leaders, followers, ISR and three settings you must be able to name.</p>
+
+  <p>Each partition has one <strong>leader</strong> replica and some <strong>follower</strong> replicas on other brokers. Producers write to the leader, followers copy from the leader. The set of followers that are fully caught up is called the <strong>ISR</strong>, the in sync replicas. If the leader's broker dies, a new leader is chosen from the ISR, so no acknowledged data is lost.</p>
+
+  <pre class="diagram">Partition P0, replication factor 3
+
+  Broker 1:  [ P0 LEADER   ] 0 1 2 3 4 5   ← producers write here
+  Broker 2:  [ P0 follower ] 0 1 2 3 4 5   in sync  ✓
+  Broker 3:  [ P0 follower ] 0 1 2 3       lagging  ✗ (dropped from ISR)
+
+  ISR = { Broker 1, Broker 2 }</pre>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"Leader, followers, ISR and the acks setting",
+ "hint":"Pick a scenario",
+ "width":640,"height":300,
+ "intro":"Partition P0 has replication factor 3: a leader on broker 1 and followers on brokers 2 and 3. Pick a scenario to see when a write is really safe.",
+ "nodes":[
+  {"id":"p","x":80,"y":65,"label":"Producer","sub":"acks=all","tone":"brand"},
+  {"id":"b1","x":320,"y":65,"w":130,"label":"Broker 1","sub":"P0 leader","badge":"leader","tone":"amber"},
+  {"id":"b2","x":210,"y":225,"w":130,"label":"Broker 2","sub":"follower · in ISR","tone":"green"},
+  {"id":"b3","x":440,"y":225,"w":130,"label":"Broker 3","sub":"follower · in ISR","tone":"green"},
+  {"id":"c","x":560,"y":65,"label":"Consumer","tone":"blue"}
+ ],
+ "edges":[
+  {"from":"p","to":"b1","label":"produce"},
+  {"from":"b1","to":"b2","label":"replicate"},
+  {"from":"b1","to":"b3","label":"replicate"},
+  {"from":"b1","to":"c","label":"read"}
+ ],
+ "scenarios":[
+  {"label":"acks=all, healthy","steps":[
+   {"caption":"The producer sends record m6 to the partition <b>leader</b>. Producers always write to the leader.",
+    "packets":[{"from":"p","to":"b1","label":"m6"}],
+    "then":{"b1":{"sub":"has m6"}}},
+   {"caption":"Both followers fetch from the leader and append m6 to their own copy of the log.",
+    "packets":[{"from":"b1","to":"b2","label":"m6"},{"from":"b1","to":"b3","label":"m6"}],
+    "then":{"b2":{"sub":"has m6 · in ISR"},"b3":{"sub":"has m6 · in ISR"}}},
+   {"caption":"Only when every in sync replica has m6 does the leader send the ack. m6 is now <b>committed</b> and only now can consumers read it. Losing any single broker cannot lose it.",
+    "packets":[{"from":"b1","to":"p","label":"ack","tone":"green"},{"from":"b1","to":"c","label":"m6","delay":500}]}
+  ]},
+  {"label":"acks=1, leader crashes","steps":[
+   {"caption":"With <code>acks=1</code> the leader acknowledges as soon as m7 is in <b>its own</b> log, before any follower has copied it.",
+    "set":{"p":{"sub":"acks=1"}},
+    "packets":[{"from":"p","to":"b1","label":"m7"},{"from":"b1","to":"p","label":"ack","tone":"green","delay":1100}],
+    "then":{"b1":{"sub":"has m7"}}},
+   {"caption":"Broker 1 crashes a moment later. The followers never got to fetch m7.",
+    "set":{"p":{"sub":"acks=1"},"b1":{"down":true,"sub":"has m7"}},
+    "packets":[{"from":"b1","to":"b2","label":"m7","lost":true,"dur":700},{"from":"b1","to":"b3","label":"m7","lost":true,"dur":700}]},
+   {"caption":"Broker 2 is elected leader from the ISR. It has no m7, so m7 is <b>gone</b>, even though the producer was told it succeeded. That is why no loss is a configuration, not a promise.",
+    "set":{"p":{"sub":"acks=1"},"b1":{"down":true,"badge":""},"b2":{"badge":"new leader","badgeTone":"brand","sub":"no m7","hl":true,"tone":"amber"}}}
+  ]},
+  {"label":"Slow follower leaves the ISR","steps":[
+   {"caption":"Broker 3 has a slow disk and stops keeping up. Once it lags longer than <code>replica.lag.time.max.ms</code> (30 s by default), it is out of sync.",
+    "set":{"b3":{"tone":"amber","sub":"lagging behind"}},
+    "packets":[{"from":"p","to":"b1","label":"m8"},{"from":"b1","to":"b2","label":"m8","delay":1000}]},
+   {"caption":"The leader removes broker 3 from the ISR. Now ISR = {1, 2}, so <code>acks=all</code> waits only for those two and writes keep flowing at full speed.",
+    "set":{"b3":{"tone":"amber","sub":"lagging behind","badge":"out of ISR","badgeTone":"red","dim":true}},
+    "packets":[{"from":"b1","to":"p","label":"ack","tone":"green"}]},
+   {"caption":"Broker 3 recovers, fetches everything it missed and <b>rejoins the ISR</b>.",
+    "set":{"b3":{"tone":"amber","sub":"catching up","badge":"out of ISR","badgeTone":"red","dim":false}},
+    "packets":[{"from":"b1","to":"b3","count":4,"gap":220}],
+    "then":{"b3":{"tone":"green","sub":"follower · in ISR","badge":"back in ISR","badgeTone":"green"}}}
+  ]},
+  {"label":"Below min.insync.replicas","steps":[
+   {"caption":"Brokers 2 and 3 both die. The ISR shrinks to the leader alone. The topic has <code>min.insync.replicas=2</code>.",
+    "set":{"b2":{"down":true},"b3":{"down":true},"b1":{"badge":"ISR = 1","badgeTone":"red"}}},
+   {"caption":"A write with <code>acks=all</code> arrives. The leader <b>rejects it</b> with NotEnoughReplicas, because accepting it would mean only one copy exists. Kafka trades write availability for durability here.",
+    "packets":[{"from":"p","to":"b1","label":"m9"},{"from":"b1","to":"p","label":"error","tone":"red","delay":1100}]},
+   {"caption":"Reads of already committed data still work. As soon as a follower is back in sync, writes are accepted again.",
+    "packets":[{"from":"b1","to":"c","label":"m6"}]}
+  ]},
+  {"label":"acks=0, fire and forget","steps":[
+   {"caption":"With <code>acks=0</code> the producer does not wait for any reply at all. Maximum throughput, minimum latency.",
+    "set":{"p":{"sub":"acks=0"}},
+    "packets":[{"from":"p","to":"b1","count":4,"gap":220}]},
+   {"caption":"If the broker dies or the network drops packets, records simply vanish and the producer never finds out. Acceptable for metrics sampling, never for orders or payments.",
+    "set":{"p":{"sub":"acks=0"},"b1":{"down":true}},
+    "packets":[{"from":"p","to":"b1","count":3,"gap":250,"lost":true,"tone":"red"}]}
+  ]}
+ ]
+}
+</script></div>
+
+  <h3>The three knobs that decide durability</h3>
+  <table>
+    <thead><tr><th>Setting</th><th>What it means</th><th>Safe choice</th></tr></thead>
+    <tbody>
+      <tr><td><code>replication.factor</code></td><td>How many copies of each partition exist</td><td>3</td></tr>
+      <tr><td><code>acks</code> (producer)</td><td><code>0</code> fire and forget · <code>1</code> leader only · <code>all</code> every ISR member has it</td><td><code>all</code></td></tr>
+      <tr><td><code>min.insync.replicas</code></td><td>How many replicas must be in sync for a write with acks=all to succeed</td><td>2 (with RF 3)</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout fix"><strong>Correction to your notes</strong>
+    <p>Your notes say Kafka guarantees ordered message delivery and "no message loss with Kafka". Both need precision. <strong>Ordering is guaranteed only within a single partition</strong>, not across a whole topic. If <code>order 7 created</code> and <code>order 7 paid</code> land in different partitions, a consumer can see them out of order. The fix is to use the same key (the order id), so both go to the same partition. And <strong>no loss is a configuration, not a promise</strong>: with <code>acks=1</code> a leader can crash after acknowledging but before followers copy the record, and that record is gone. You get strong durability with replication factor 3, <code>acks=all</code>, <code>min.insync.replicas=2</code> and unclean leader election turned off.</p>
+  </div>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"Ordering is per partition: choose the key",
+ "hint":"Compare the two scenarios",
+ "width":640,"height":290,
+ "nodes":[
+  {"id":"p","x":75,"y":145,"label":"Producer","tone":"brand"},
+  {"id":"p0","shape":"queue","x":250,"y":70,"w":120,"label":"Partition 0","tone":"amber"},
+  {"id":"p1","shape":"queue","x":250,"y":220,"w":120,"label":"Partition 1","tone":"amber"},
+  {"id":"c0","x":420,"y":70,"label":"Consumer A","sub":"busy","tone":"green"},
+  {"id":"c1","x":420,"y":220,"label":"Consumer B","sub":"idle","tone":"green"},
+  {"id":"db","shape":"db","x":575,"y":145,"w":80,"label":"Orders","tone":"blue"}
+ ],
+ "edges":[{"from":"p","to":"p0"},{"from":"p","to":"p1"},{"from":"p0","to":"c0"},{"from":"p1","to":"c1"},{"from":"c0","to":"db"},{"from":"c1","to":"db"}],
+ "scenarios":[
+  {"label":"No key: spread across partitions","steps":[
+   {"caption":"Order 7 is created, then paid. With no key, the two events are spread over different partitions.",
+    "packets":[{"from":"p","to":"p0","label":"created"},{"from":"p","to":"p1","label":"paid","delay":500}]},
+   {"caption":"Consumer B is idle, so it handles <b>paid</b> right away, while consumer A is still busy with older records.",
+    "packets":[{"from":"p1","to":"c1","label":"paid"},{"from":"c1","to":"db","label":"paid","delay":1000}],
+    "then":{"db":{"badge":"paid, unknown order","badgeTone":"red"}}},
+   {"caption":"Only later does <b>created</b> arrive. The database saw the events out of order. Kafka never promised order across partitions.",
+    "packets":[{"from":"p0","to":"c0","label":"created"},{"from":"c0","to":"db","label":"created","delay":1000}]}
+  ]},
+  {"label":"Key = order id","steps":[
+   {"caption":"Both events carry key <code>order 7</code>. The same key always hashes to the same partition, so both are appended to partition 0, in order.",
+    "packets":[{"from":"p","to":"p0","label":"created"},{"from":"p","to":"p0","label":"paid","delay":500}]},
+   {"caption":"One consumer owns partition 0 and reads it strictly in offset order: created first, then paid. Correct, and other orders still spread over the other partitions.",
+    "seq":true,
+    "packets":[{"from":"p0","to":"c0","label":"created","dur":700},{"from":"c0","to":"db","label":"created","dur":700},{"from":"p0","to":"c0","label":"paid","dur":700},{"from":"c0","to":"db","label":"paid","dur":700}],
+    "then":{"db":{"badge":"in order","badgeTone":"green"}}}
+  ]}
+ ]
+}
+</script></div>
+
+  <div class="callout fix"><strong>Correction to your notes</strong>
+    <p>Kafka historically used <strong>ZooKeeper</strong> to store cluster metadata and elect a controller. Modern Kafka uses <strong>KRaft</strong>, a built in Raft based quorum, and ZooKeeper mode has been removed in Kafka 4.0. Mention KRaft if asked how Kafka coordinates itself today.</p>
+  </div>
+
+  <h3>Choosing a partition count and key</h3>
+  <ul>
+    <li><strong>Max parallelism equals partition count.</strong> With 12 partitions, a 13th consumer in the same group sits idle.</li>
+    <li><strong>Key by the entity whose order matters:</strong> user id for a chat timeline, order id for an order lifecycle, driver id for location updates.</li>
+    <li><strong>Beware hot keys.</strong> If one celebrity account produces half the traffic, one partition melts. Add a salt or split that key.</li>
+    <li><strong>Rebalancing:</strong> when consumers join or leave, partitions are reassigned. During a rebalance, processing pauses briefly, so keep consumers stable.</li>
+  </ul>
+</section>
+
+<section class="topic" id="delivery-semantics">
+  <h2>Delivery semantics: at most once, at least once, exactly once</h2>
+  <p class="sub">The question interviewers love because most people answer it vaguely.</p>
+
+  <p>Here is the root of the problem. A consumer does two things: it <em>processes</em> a message and it <em>records progress</em> (commits the offset or acknowledges). Crashes can happen between those two steps. The order you do them in decides your guarantee.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"Crash the consumer and see what each guarantee does",
+ "hint":"Pick a guarantee",
+ "width":640,"height":300,
+ "intro":"Message m41 is a payment of 50 dollars. The consumer will crash at the worst possible moment. Pick a strategy to see what happens to the money.",
+ "nodes":[
+  {"id":"log","shape":"queue","x":90,"y":150,"w":120,"label":"Partition","sub":"m41, m42, ...","tone":"amber"},
+  {"id":"c","x":290,"y":150,"label":"Consumer","tone":"brand"},
+  {"id":"db","shape":"db","x":510,"y":70,"w":110,"label":"Payments DB","sub":"0 charges","tone":"blue"},
+  {"id":"off","x":510,"y":230,"w":140,"label":"Committed offset","sub":"41","tone":"muted"}
+ ],
+ "edges":[
+  {"from":"log","to":"c","label":"poll"},
+  {"from":"c","to":"db","label":"process"},
+  {"from":"c","to":"off","label":"commit"}
+ ],
+ "scenarios":[
+  {"label":"At most once","steps":[
+   {"caption":"The consumer polls and receives m41.",
+    "packets":[{"from":"log","to":"c","label":"m41"}]},
+   {"caption":"Strategy: <b>commit first</b>, then process. The committed offset moves to 42 before any work is done.",
+    "packets":[{"from":"c","to":"off","label":"42"}],
+    "then":{"off":{"sub":"42"}}},
+   {"caption":"The consumer crashes before it charges the card.",
+    "set":{"c":{"down":true}}},
+   {"caption":"It restarts and resumes from the committed offset, 42. m41 is never processed: the payment is <b>lost</b>. At most once means zero or one time.",
+    "set":{"c":{"down":false,"sub":"restarted"},"db":{"badge":"m41 missing","badgeTone":"red"}},
+    "packets":[{"from":"log","to":"c","label":"m42"}]}
+  ]},
+  {"label":"At least once","steps":[
+   {"caption":"The consumer polls and receives m41.",
+    "packets":[{"from":"log","to":"c","label":"m41"}]},
+   {"caption":"Strategy: <b>process first</b>, then commit. The card is charged 50 dollars.",
+    "packets":[{"from":"c","to":"db","label":"charge"}],
+    "then":{"db":{"sub":"1 charge"}}},
+   {"caption":"The consumer crashes <b>before</b> it commits. The committed offset is still 41.",
+    "set":{"c":{"down":true}},
+    "packets":[{"from":"c","to":"off","label":"42","lost":true}]},
+   {"caption":"It restarts at offset 41, receives m41 again and charges again. Nothing is lost, but the customer is charged <b>twice</b>.",
+    "set":{"c":{"down":false,"sub":"restarted"}},
+    "seq":true,
+    "packets":[{"from":"log","to":"c","label":"m41 again","dur":800},{"from":"c","to":"db","label":"charge","dur":800},{"from":"c","to":"off","label":"42","dur":800}],
+    "then":{"db":{"sub":"2 charges","badge":"duplicate","badgeTone":"red"},"off":{"sub":"42"}}}
+  ]},
+  {"label":"At least once + idempotent","steps":[
+   {"caption":"Same order of work: poll, process, then commit. But the DB has a unique constraint on <code>payment_id</code>.",
+    "seq":true,
+    "packets":[{"from":"log","to":"c","label":"m41","dur":800},{"from":"c","to":"db","label":"charge p41","dur":800}],
+    "then":{"db":{"sub":"1 charge"}}},
+   {"caption":"The consumer crashes before committing, exactly like before.",
+    "set":{"c":{"down":true}},
+    "packets":[{"from":"c","to":"off","label":"42","lost":true}]},
+   {"caption":"m41 is delivered again. The insert hits <code>ON CONFLICT (payment_id) DO NOTHING</code>, so the duplicate is skipped. Then the offset is committed.",
+    "set":{"c":{"down":false,"sub":"restarted"}},
+    "seq":true,
+    "packets":[{"from":"log","to":"c","label":"m41 again","dur":800},{"from":"c","to":"db","label":"charge p41","dur":800},{"from":"c","to":"off","label":"42","dur":800}],
+    "then":{"db":{"sub":"1 charge","badge":"duplicate skipped","badgeTone":"green"},"off":{"sub":"42"}}},
+   {"caption":"Delivered twice, but the <b>effect happened once</b>. This is effectively exactly once, and it is what real payment systems do."}
+  ]}
+ ]
+}
+</script></div>
+
+  <table>
+    <thead><tr><th>Semantics</th><th>How you get it</th><th>What can go wrong</th><th>Fine for</th></tr></thead>
+    <tbody>
+      <tr><td><strong>At most once</strong></td><td>Commit offset first, then process</td><td>Crash after commit means the message is lost</td><td>Metrics sampling, non critical logs</td></tr>
+      <tr><td><strong>At least once</strong></td><td>Process first, then commit</td><td>Crash after processing but before commit means it is processed twice</td><td>Most systems, as long as processing is idempotent</td></tr>
+      <tr><td><strong>Exactly once</strong></td><td>At least once delivery plus idempotent processing, or Kafka transactions for read process write inside Kafka</td><td>Complexity, overhead; external side effects still need idempotency</td><td>Payments, billing, counters</td></tr>
+    </tbody>
+  </table>
+
+  <h3>The honest truth about exactly once</h3>
+  <p>Across a network, true exactly once <em>delivery</em> is impossible in general. What we build is <strong>exactly once effect</strong>: messages may arrive more than once, but the outcome happens once. You get there with idempotency.</p>
+
+  <div class="grid2">
+    <div class="card"><h4>Idempotent consumer</h4><p>Store the ids of processed messages (or use a unique constraint). On a duplicate, skip it. Example: <code>INSERT ... ON CONFLICT (payment_id) DO NOTHING</code>.</p></div>
+    <div class="card"><h4>Idempotent producer</h4><p>Kafka's <code>enable.idempotence=true</code> attaches a producer id and sequence number so broker side retries never write duplicates.</p></div>
+    <div class="card"><h4>Kafka transactions</h4><p>Consume, produce output, and commit offsets atomically. Downstream readers use <code>isolation.level=read_committed</code>. Works only when both input and output are Kafka.</p></div>
+    <div class="card"><h4>Natural idempotency</h4><p>"Set balance to 500" is safe to repeat. "Add 100 to balance" is not. Design operations as upserts with versions when you can.</p></div>
+  </div>
+
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>The winning phrase: <strong>"I will use at least once delivery and make the consumer idempotent with a deduplication key, which gives me effectively exactly once processing."</strong> It is the answer used in real payment systems and it shows you understand why pure exactly once is a myth.</p>
+  </div>
+</section>
+
+<section class="topic" id="failure-handling">
+  <h2>Retries, poison messages and dead letter queues</h2>
+  <p class="sub">What happens to the message that just will not process?</p>
+
+  <p>Some failures are temporary: the database blinked, a downstream API timed out. Retrying fixes those. Other failures are permanent: the message is malformed, or refers to a user who was deleted. Retrying those forever is called a <strong>poison message</strong> problem, because it blocks the queue or partition behind it and burns CPU.</p>
+
+  <div class="flow">
+    <span class="box">Main queue</span><span class="arrow">fail →</span>
+    <span class="box alt">Retry after 1s</span><span class="arrow">fail →</span>
+    <span class="box alt">Retry after 4s</span><span class="arrow">fail →</span>
+    <span class="box alt">Retry after 16s</span><span class="arrow">still failing →</span>
+    <span class="box store">Dead letter queue</span>
+  </div>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"Retries, retry topics and the dead letter queue",
+ "hint":"Pick a failure",
+ "width":640,"height":300,
+ "nodes":[
+  {"id":"main","shape":"queue","x":80,"y":150,"w":110,"label":"orders","sub":"main topic","tone":"amber"},
+  {"id":"c","x":255,"y":150,"label":"Consumer","tone":"brand"},
+  {"id":"api","x":450,"y":60,"w":120,"label":"Payment API","tone":"green"},
+  {"id":"r","shape":"queue","x":450,"y":240,"w":120,"label":"Retry topic","tone":"amber"},
+  {"id":"dlq","shape":"queue","x":580,"y":150,"w":90,"label":"DLQ","tone":"red"}
+ ],
+ "edges":[
+  {"from":"main","to":"c"},
+  {"from":"c","to":"api","label":"call"},
+  {"from":"c","to":"r","curve":22,"label":"fail"},
+  {"from":"r","to":"c","curve":22,"label":"later"},
+  {"from":"c","to":"dlq","label":"give up"}
+ ],
+ "scenarios":[
+  {"label":"Temporary failure","steps":[
+   {"caption":"The consumer takes m1 and calls the payment API, which times out because the database blinked.",
+    "packets":[{"from":"main","to":"c","label":"m1"},{"from":"c","to":"api","label":"m1","lost":true,"tone":"amber","delay":1000}],
+    "then":{"api":{"tone":"amber","sub":"timeout"}}},
+   {"caption":"A temporary failure is worth retrying. The consumer waits 1 s plus a little random <b>jitter</b>, so thousands of consumers do not all retry at the same instant.",
+    "set":{"api":{"tone":"amber","sub":"timeout"},"c":{"badge":"wait 1.3 s","badgeTone":"amber"}}},
+   {"caption":"The retry succeeds. Because the call carries an <b>idempotency key</b>, even if the first attempt had actually gone through, the customer would not be charged twice.",
+    "set":{"c":{"badge":""},"api":{"tone":"green","sub":"recovered"}},
+    "packets":[{"from":"c","to":"api","label":"m1 retry"},{"from":"api","to":"c","label":"ok","tone":"green","delay":1100}]}
+  ]},
+  {"label":"Poison message","steps":[
+   {"caption":"Message m2 is malformed JSON. It will fail every single time, no matter how often we retry.",
+    "packets":[{"from":"main","to":"c","label":"m2 bad"}],
+    "then":{"c":{"badge":"parse error","badgeTone":"red"}}},
+   {"caption":"Instead of blocking the main partition, the consumer publishes m2 to a <b>retry topic</b> and commits its offset. The retry topic hands it back after a delay.",
+    "packets":[{"from":"c","to":"r","label":"attempt 2"},{"from":"r","to":"c","label":"m2","delay":1300}],
+    "then":{"c":{"badge":"fails again","badgeTone":"red"}}},
+   {"caption":"Attempt 3, after a longer delay. Still failing.",
+    "set":{"c":{"badge":""}},
+    "packets":[{"from":"c","to":"r","label":"attempt 3"},{"from":"r","to":"c","label":"m2","delay":1300}],
+    "then":{"c":{"badge":"fails again","badgeTone":"red"}}},
+   {"caption":"After the maximum attempts, m2 goes to the <b>dead letter queue</b>. An alert fires, an engineer inspects it, fixes the bug, and replays it later.",
+    "set":{"c":{"badge":""}},
+    "packets":[{"from":"c","to":"dlq","label":"m2","tone":"red","stay":true}],
+    "then":{"dlq":{"badge":"alert","badgeTone":"red"}}},
+   {"caption":"Meanwhile the main partition never stopped: m3 and m4 flow through normally.",
+    "set":{"dlq":{"badge":"alert","badgeTone":"red"}},
+    "packets":[{"from":"main","to":"c","label":"m3"},{"from":"main","to":"c","label":"m4","delay":400},{"from":"c","to":"api","label":"m3","delay":1000},{"from":"c","to":"api","label":"m4","delay":1400}]}
+  ]},
+  {"label":"No DLQ: retry forever","steps":[
+   {"caption":"Same bad message m2, but the consumer simply retries it in place, forever.",
+    "packets":[{"from":"main","to":"c","label":"m2 bad"}],
+    "then":{"c":{"badge":"retry 1","badgeTone":"red"}}},
+   {"caption":"A Kafka consumer cannot skip ahead in a partition while it keeps retrying m2, so every healthy order behind it waits. Lag explodes and CPU burns on useless retries.",
+    "set":{"c":{"badge":"retry 57","badgeTone":"red","tone":"red"},"main":{"badge":"lag 5,000","badgeTone":"red"}},
+    "packets":[{"from":"main","to":"c","label":"m3","lost":true},{"from":"main","to":"c","label":"m4","lost":true,"delay":400}]},
+   {"caption":"This is the poison message problem. Fix it with a max attempt count, backoff, and a DLQ or retry topics.",
+    "set":{"c":{"badge":"stuck","badgeTone":"red","tone":"red"},"main":{"badge":"lag 9,000","badgeTone":"red"},"api":{"dim":true,"sub":"idle"}}}
+  ]}
+ ]
+}
+</script></div>
+
+  <ul>
+    <li><strong>Exponential backoff with jitter:</strong> wait 1s, 2s, 4s, 8s, each with a bit of randomness, so thousands of consumers do not retry in lockstep and hammer a recovering service.</li>
+    <li><strong>Max attempts:</strong> after N tries, stop and move the message aside.</li>
+    <li><strong>Dead letter queue (DLQ):</strong> a separate queue for messages that failed permanently. Alert on it, inspect them, fix the bug, then replay them back.</li>
+    <li><strong>Retry topics in Kafka:</strong> since a stuck message blocks its whole partition, teams publish failures to <code>orders.retry.1m</code>, <code>orders.retry.10m</code>, then <code>orders.dlq</code>, so the main partition keeps flowing.</li>
+    <li><strong>Visibility timeout (SQS):</strong> a received message becomes invisible for a while; if not deleted in time, it reappears for another consumer. Set it longer than your processing time.</li>
+  </ul>
+
+  <div class="viz" data-viz="calc"><script type="application/json">
+{
+ "title":"Exponential backoff planner",
+ "inputs":[
+  {"id":"base","label":"First retry delay","min":0.1,"max":10,"step":0.1,"value":1,"format":"fixed1","unit":"s"},
+  {"id":"mult","label":"Multiplier per attempt","min":1,"max":5,"step":0.5,"value":2,"format":"fixed1","unit":"x"},
+  {"id":"att","label":"Retries before the DLQ","min":1,"max":12,"value":5}
+ ],
+ "outputs":[
+  {"label":"Delay before the last retry","expr":"base*pow(mult,att-1)","format":"time","tone":"amber","note":"'with full jitter: a random wait between 0 and '+(base*pow(mult,att-1)).toFixed(1)+' s'"},
+  {"label":"Total time before giving up","expr":"mult==1 ? base*att : base*(pow(mult,att)-1)/(mult-1)","format":"time","tone":"red","note":"'how long a poison message lingers before the DLQ'"},
+  {"label":"Retry schedule","expr":"(function(){var o=[],d=base;for(var i=0;i<min(att,6);i++){o.push(d<60?d.toFixed(1)+' s':(d/60).toFixed(1)+' min');d*=mult;}return o.join(', ')+(att>6?', ...':'');})()","format":"raw","tone":"brand"}
+ ],
+ "presets":[
+  {"label":"Classic 1, 2, 4, 8, 16 s","values":{"base":1,"mult":2,"att":5}},
+  {"label":"Fixed delay (no backoff)","values":{"base":2,"mult":1,"att":5}},
+  {"label":"Patient: 4x growth","values":{"base":0.5,"mult":4,"att":6}}
+ ],
+ "caption":"Delays grow geometrically, so a few attempts already cover a long outage. Add jitter so many consumers spread their retries out, and cap the attempts so a poison message ends up in the DLQ instead of looping forever."
+}
+</script></div>
+
+  <div class="callout warn"><strong>Common mistake</strong>
+    <p>Retrying non idempotent work. If "charge card" timed out, you do not know whether the charge happened. Retrying without an idempotency key can charge the customer twice. Always pair retries with idempotency.</p>
+  </div>
+</section>
+
+<section class="topic" id="backpressure">
+  <h2>Backpressure and the queue as a shock absorber</h2>
+  <p class="sub">Your web crawler notes are the perfect example.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>In the web crawler, the URL Reader fetched URLs faster than the Content Loader could read pages, because loading content is the slow operation. Because the systems communicated synchronously, this would "ultimately lead to a cascading failure." Your solutions: add a messaging queue like Kafka, horizontally scale the Content Loader, and have the Content Loader consume data from Kafka.</p>
+  </div>
+
+  <p>That is backpressure in action. <strong>Backpressure</strong> is any mechanism that lets a slow consumer signal or force a fast producer to slow down, or lets the system absorb the difference safely. A queue in the middle turns a crash into a growing backlog, which is a far nicer problem: you can watch the lag metric and add consumers.</p>
+
+  <div class="viz" data-viz="queuesim"><script type="application/json">
+{"title":"Backpressure simulator: producer, queue, consumers","hint":"Drag the sliders, hit the spike button"}
+</script></div>
+
+  <h3>Ways to apply backpressure</h3>
+  <table>
+    <thead><tr><th>Technique</th><th>How it works</th></tr></thead>
+    <tbody>
+      <tr><td>Buffer in a queue</td><td>Producers keep writing, consumers catch up later. Needs enough retention.</td></tr>
+      <tr><td>Autoscale consumers on lag</td><td>When consumer lag passes a threshold, add workers (up to the partition count).</td></tr>
+      <tr><td>Bounded queues</td><td>When full, the producer blocks or gets an error instead of memory exploding.</td></tr>
+      <tr><td>Rate limiting the producer</td><td>Cap how fast work can enter the system.</td></tr>
+      <tr><td>Load shedding</td><td>Deliberately drop low priority work under overload.</td></tr>
+      <tr><td>Pull based consumption</td><td>Consumers only take what they can handle, which Kafka does naturally.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="calc"><script type="application/json">
+{
+ "title":"How long does a spike take to drain?",
+ "inputs":[
+  {"id":"arr","label":"Normal arrival rate","min":10,"max":10000,"log":true,"value":500,"format":"num","unit":"msg/s"},
+  {"id":"spike","label":"Spike multiplier","min":1,"max":10,"step":0.5,"value":4,"format":"fixed1","unit":"x"},
+  {"id":"dur","label":"Spike duration","min":1,"max":60,"value":10,"format":"raw","unit":"min"},
+  {"id":"cons","label":"Consumers","min":1,"max":64,"value":8},
+  {"id":"rate","label":"Messages per consumer per second","min":10,"max":2000,"log":true,"value":100,"format":"num"}
+ ],
+ "outputs":[
+  {"label":"Consumer capacity","expr":"cons*rate","format":"num","unit":"msg/s","tone":"green","bar":"min(1,arr/(cons*rate))","note":"'normal load uses '+round(100*arr/(cons*rate))+'% of it'"},
+  {"label":"Backlog after the spike","expr":"max(0,arr*spike-cons*rate)*dur*60","format":"num","unit":"messages","tone":"amber"},
+  {"label":"Time to drain it","expr":"max(0,arr*spike-cons*rate)==0 ? 'no backlog' : (cons*rate<=arr ? 'never: add consumers' : max(0,arr*spike-cons*rate)*dur*60/(cons*rate-arr))","format":"time","tone":"red","note":"'the drain speed is only the spare capacity, '+max(0,round(cons*rate-arr))+' msg/s'"},
+  {"label":"Consumers to absorb it live","expr":"ceil(arr*spike/rate)","format":"int","tone":"brand","note":"'needs at least this many partitions too'"}
+ ],
+ "presets":[
+  {"label":"Flash sale","values":{"arr":500,"spike":4,"dur":10,"cons":8,"rate":100}},
+  {"label":"Barely enough headroom","values":{"arr":500,"spike":3,"dur":30,"cons":6,"rate":100}},
+  {"label":"Underprovisioned","values":{"arr":1000,"spike":2,"dur":5,"cons":8,"rate":100}}
+ ],
+ "caption":"The backlog drains only with the <b>spare</b> capacity left after normal traffic. Little headroom means a short spike can leave hours of lag, which is why you alert on lag and autoscale consumers."
+}
+</script></div>
+
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>When an interviewer asks "what if traffic spikes 10x?", a queue plus consumer autoscaling plus a lag alert is often the clean answer. Then mention the limit: "a queue buys time, it does not create capacity. If the spike lasts forever, I still need more consumers."</p>
+  </div>
+</section>
+
+<section class="topic" id="event-driven">
+  <h2>Event driven architecture: choreography and orchestration</h2>
+  <p class="sub">Services that react to facts, rather than services that order each other around.</p>
+
+  <p>In a request driven world, the Order service calls Payment, then Inventory, then Shipping. In an event driven world, Order simply announces a fact, <code>OrderPlaced</code>, and the others react. An <strong>event</strong> is a record that something happened, in the past tense, and it is immutable. A <strong>command</strong> is a request for something to happen, like <code>ChargeCard</code>.</p>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Choreography","text":"No boss: every service listens for events and reacts on its own.","viz":"flow","opts":{
+  "title":"Checkout by choreography",
+  "width":640,"height":300,
+  "nodes":[
+   {"id":"o","x":95,"y":60,"label":"Order","tone":"brand"},
+   {"id":"bus","shape":"queue","x":320,"y":160,"w":120,"label":"Event bus","tone":"amber"},
+   {"id":"pay","x":95,"y":250,"label":"Payment","tone":"green"},
+   {"id":"ship","x":545,"y":250,"label":"Shipping","tone":"green"},
+   {"id":"em","x":545,"y":60,"label":"Email","tone":"green"},
+   {"id":"loy","x":320,"y":45,"label":"Loyalty points","w":124,"tone":"blue","hidden":true}
+  ],
+  "edges":[{"from":"o","to":"bus"},{"from":"pay","to":"bus","both":true},{"from":"ship","to":"bus","both":true},{"from":"bus","to":"em"},{"from":"bus","to":"loy","dashed":true}],
+  "steps":[
+   {"caption":"The Order service records the order and announces a fact: <code>OrderPlaced</code>. It does not know who is listening.",
+    "packets":[{"from":"o","to":"bus","label":"OrderPlaced"}]},
+   {"caption":"Payment and Email both subscribe to OrderPlaced. Payment charges the card, Email sends an order received note.",
+    "packets":[{"from":"bus","to":"pay","label":"OrderPlaced"},{"from":"bus","to":"em","label":"OrderPlaced"}]},
+   {"caption":"Payment announces its own fact: <code>PaymentSucceeded</code>.",
+    "packets":[{"from":"pay","to":"bus","label":"Paid"}]},
+   {"caption":"Shipping was waiting for exactly that event. It ships, then announces <code>OrderShipped</code>, which Email turns into a tracking email.",
+    "seq":true,
+    "packets":[{"from":"bus","to":"ship","label":"Paid","dur":800},{"from":"ship","to":"bus","label":"Shipped","dur":800},{"from":"bus","to":"em","label":"Shipped","dur":800}]},
+   {"caption":"A new Loyalty service subscribes to OrderShipped. No other service changes: that is the loose coupling choreography gives you.",
+    "set":{"loy":{"hidden":false,"badge":"new"}},
+    "packets":[{"from":"bus","to":"loy","label":"Shipped","tone":"blue"}]},
+   {"caption":"The price: the end to end flow is written down nowhere. To answer where is order 7 stuck, you need distributed tracing across every service.",
+    "set":{"loy":{"hidden":false}}}
+  ]}},
+ {"label":"Orchestration","text":"A conductor: one workflow service tells each step what to do and handles failures.","viz":"flow","opts":{
+  "title":"Checkout by orchestration",
+  "width":640,"height":300,
+  "nodes":[
+   {"id":"orc","x":320,"y":150,"w":140,"label":"Orchestrator","sub":"checkout workflow","tone":"brand"},
+   {"id":"o","x":110,"y":60,"label":"Order","tone":"green"},
+   {"id":"pay","x":530,"y":60,"label":"Payment","tone":"green"},
+   {"id":"inv","x":110,"y":240,"label":"Inventory","tone":"green"},
+   {"id":"ship","x":530,"y":240,"label":"Shipping","tone":"green"}
+  ],
+  "edges":[{"from":"orc","to":"o"},{"from":"orc","to":"pay"},{"from":"orc","to":"inv"},{"from":"orc","to":"ship"}],
+  "scenarios":[
+   {"label":"Happy path","steps":[
+    {"caption":"The orchestrator sends a <b>command</b> to Payment: charge the card. Payment replies ok.",
+     "packets":[{"from":"orc","to":"pay","label":"charge"},{"from":"pay","to":"orc","label":"ok","tone":"green","delay":1100}]},
+    {"caption":"Next step in the workflow: reserve stock.",
+     "packets":[{"from":"orc","to":"inv","label":"reserve"},{"from":"inv","to":"orc","label":"ok","tone":"green","delay":1100}]},
+    {"caption":"Then ship it, and finally mark the order complete. The whole sequence lives in one readable workflow definition.",
+     "packets":[{"from":"orc","to":"ship","label":"ship"},{"from":"ship","to":"orc","label":"ok","tone":"green","delay":1100},{"from":"orc","to":"o","label":"complete","delay":2200}],
+     "then":{"o":{"badge":"complete","badgeTone":"green"}}}
+   ]},
+   {"label":"Inventory fails: compensate","steps":[
+    {"caption":"Payment succeeds: the card is charged.",
+     "packets":[{"from":"orc","to":"pay","label":"charge"},{"from":"pay","to":"orc","label":"ok","tone":"green","delay":1100}]},
+    {"caption":"Inventory replies <b>out of stock</b>. The workflow cannot continue.",
+     "packets":[{"from":"orc","to":"inv","label":"reserve"},{"from":"inv","to":"orc","label":"no stock","tone":"red","delay":1100}],
+     "then":{"inv":{"tone":"red","badge":"failed"}}},
+    {"caption":"The orchestrator runs the <b>compensating</b> steps it knows about: refund the payment, then cancel the order. All the failure handling sits in one place.",
+     "set":{"inv":{"tone":"red","badge":"failed"}},
+     "seq":true,
+     "packets":[{"from":"orc","to":"pay","label":"refund","tone":"amber","dur":800},{"from":"pay","to":"orc","label":"ok","tone":"green","dur":800},{"from":"orc","to":"o","label":"cancel","tone":"amber","dur":800}],
+     "then":{"o":{"badge":"cancelled","badgeTone":"amber"},"pay":{"badge":"refunded","badgeTone":"amber"}}}
+   ]}
+  ]}}
+]}
+</script></div>
+
+  <table>
+    <thead><tr><th></th><th>Choreography</th><th>Orchestration</th></tr></thead>
+    <tbody>
+      <tr><td>Control</td><td>Decentralised, each service reacts to events</td><td>A central workflow service directs the steps</td></tr>
+      <tr><td>Coupling</td><td>Very loose</td><td>Services coupled to the orchestrator</td></tr>
+      <tr><td>Visibility</td><td>Hard to see the whole flow; needs tracing</td><td>The flow lives in one place, easy to reason about</td></tr>
+      <tr><td>Good for</td><td>Simple flows, many independent reactions</td><td>Long, multi step business processes with compensation</td></tr>
+      <tr><td>Tools</td><td>Kafka, SNS, EventBridge</td><td>Temporal, AWS Step Functions, Camunda, Netflix Conductor</td></tr>
+    </tbody>
+  </table>
+
+  <p>You will meet these two styles again in Phase 7 when we build sagas for distributed transactions.</p>
+</section>
+
+<section class="topic" id="cqrs-event-sourcing">
+  <h2>CQRS, event sourcing, outbox and change data capture</h2>
+  <p class="sub">Four patterns that come up the moment you say "event driven" in a senior interview.</p>
+
+  <h3>CQRS: Command Query Responsibility Segregation</h3>
+  <p>Separate the model you write with from the model you read with. Writes go to a normalised, consistent store. Events flow to one or more read models shaped exactly for the queries, like a denormalised table, a search index, or a cache. Twitter's timeline is a famous example: tweets are written once, then fanned out into precomputed home timelines that are cheap to read.</p>
+  <div class="flow">
+    <span class="box">Command API</span><span class="arrow">→</span><span class="box store">Write DB</span><span class="arrow">events →</span><span class="box alt">Projector</span><span class="arrow">→</span><span class="box store">Read DB / Elasticsearch</span><span class="arrow">←</span><span class="box">Query API</span>
+  </div>
+  <p><strong>Trade off:</strong> read models are eventually consistent, so a user might not see their own change instantly. Handle that with "read your own writes" tricks, such as reading from the write store just after a user's own update.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"CQRS: one model to write, another to read",
+ "hint":"Pick a scenario",
+ "width":700,"height":290,
+ "nodes":[
+  {"id":"u","shape":"user","x":60,"y":135,"label":"User"},
+  {"id":"cmd","x":190,"y":60,"label":"Command API","tone":"brand"},
+  {"id":"wdb","shape":"db","x":355,"y":60,"w":96,"label":"Write DB","sub":"v1","tone":"amber"},
+  {"id":"ev","shape":"queue","x":490,"y":60,"w":100,"label":"events","tone":"amber"},
+  {"id":"pj","x":630,"y":60,"w":100,"label":"Projector","tone":"blue"},
+  {"id":"q","x":355,"y":220,"label":"Query API","tone":"brand"},
+  {"id":"rdb","shape":"db","x":630,"y":220,"w":110,"label":"Read model","sub":"v1","tone":"green"}
+ ],
+ "edges":[
+  {"from":"u","to":"cmd","label":"write"},
+  {"from":"cmd","to":"wdb"},
+  {"from":"wdb","to":"ev"},
+  {"from":"ev","to":"pj"},
+  {"from":"pj","to":"rdb","label":"update"},
+  {"from":"u","to":"q","label":"read"},
+  {"from":"q","to":"rdb"},
+  {"from":"q","to":"wdb","dashed":true,"hidden":true}
+ ],
+ "scenarios":[
+  {"label":"Write, project, read","steps":[
+   {"caption":"A command arrives: rename product 7. The Command API validates it and writes to the normalised, consistent <b>write store</b>.",
+    "seq":true,
+    "packets":[{"from":"u","to":"cmd","label":"rename","dur":800},{"from":"cmd","to":"wdb","dur":800}],
+    "then":{"wdb":{"sub":"v2"}}},
+   {"caption":"The change is published as an event. The projector consumes it and updates a <b>read model</b> shaped exactly for the queries, here a search index.",
+    "seq":true,
+    "packets":[{"from":"wdb","to":"ev","label":"Renamed","dur":700},{"from":"ev","to":"pj","dur":700},{"from":"pj","to":"rdb","dur":700}],
+    "then":{"rdb":{"sub":"v2"}}},
+   {"caption":"Queries hit only the read model: no joins, very fast, and it can be scaled or rebuilt independently from the write side.",
+    "seq":true,
+    "packets":[{"from":"u","to":"q","label":"search","dur":700},{"from":"q","to":"rdb","dur":700},{"from":"rdb","to":"q","label":"v2","tone":"green","dur":700},{"from":"q","to":"u","tone":"green","dur":700}]}
+  ]},
+  {"label":"Read your own write","steps":[
+   {"caption":"The user renames product 7. The write store now holds v2.",
+    "seq":true,
+    "packets":[{"from":"u","to":"cmd","label":"rename","dur":700},{"from":"cmd","to":"wdb","dur":700}],
+    "then":{"wdb":{"sub":"v2"}}},
+   {"caption":"They refresh instantly, before the projector has caught up. The read model still says v1: the user thinks the save failed. That is <b>eventual consistency</b> biting.",
+    "set":{"wdb":{"sub":"v2"},"rdb":{"badge":"still v1","badgeTone":"amber"}},
+    "seq":true,
+    "packets":[{"from":"u","to":"q","label":"view","dur":700},{"from":"q","to":"rdb","dur":700},{"from":"rdb","to":"q","label":"v1","tone":"amber","dur":700},{"from":"q","to":"u","label":"v1","tone":"amber","dur":700}]},
+   {"caption":"Fix: for a few seconds after a user's own write, the Query API reads that user's data from the <b>write store</b>. They see v2 immediately.",
+    "set":{"wdb":{"sub":"v2"},"rdb":{"badge":"still v1","badgeTone":"amber"}},
+    "edgeSet":{"q>wdb":{"hidden":false,"tone":"green"}},
+    "seq":true,
+    "packets":[{"from":"u","to":"q","label":"view","dur":700},{"from":"q","to":"wdb","dur":700},{"from":"wdb","to":"q","label":"v2","tone":"green","dur":700},{"from":"q","to":"u","label":"v2","tone":"green","dur":700}]},
+   {"caption":"Moments later the projector catches up and everyone reads v2 from the fast read model again.",
+    "set":{"wdb":{"sub":"v2"},"rdb":{"badge":""}},
+    "seq":true,
+    "packets":[{"from":"wdb","to":"ev","label":"Renamed","dur":600},{"from":"ev","to":"pj","dur":600},{"from":"pj","to":"rdb","dur":600}],
+    "then":{"rdb":{"sub":"v2"}}}
+  ]}
+ ]
+}
+</script></div>
+
+  <h3>Event sourcing</h3>
+  <p>Instead of storing the current state, store every event that ever happened, and compute state by replaying them. Your bank statement is event sourcing: the balance is just the sum of transactions. Benefits: a perfect audit trail, time travel ("what did this cart look like yesterday?"), and the ability to build new read models from history. Costs: replaying is slow without <strong>snapshots</strong>, event schemas must evolve carefully, and querying current state needs a projection. It pairs naturally with CQRS and Kafka's retention.</p>
+
+  <div class="viz" data-viz="eventreplay"><script type="application/json">
+{"title":"Event sourcing: the balance is a replay","hint":"Drag the slider, add events, take a snapshot"}
+</script></div>
+
+  <h3>The dual write problem and the transactional outbox</h3>
+  <p>Say your service saves an order to Postgres and then publishes <code>OrderPlaced</code> to Kafka. If it crashes between the two, the database has the order but nobody hears about it. Writing to two systems without a shared transaction is the <strong>dual write problem</strong>.</p>
+  <div class="grid2">
+    <div class="card"><h4>Transactional outbox</h4><p>In the same database transaction, insert the order and insert a row into an <code>outbox</code> table. A separate relay reads the outbox and publishes to Kafka, marking rows as sent. Atomic in the database, at least once to Kafka.</p></div>
+    <div class="card"><h4>Change data capture (CDC)</h4><p>Tools like Debezium read the database's own write ahead log (binlog or WAL) and stream every change into Kafka. No application code changes, and it is a great way to feed search indexes and caches.</p></div>
+  </div>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"The dual write problem and two fixes",
+ "hint":"Pick an approach",
+ "width":640,"height":300,
+ "nodes":[
+  {"id":"svc","x":85,"y":150,"w":120,"label":"Order service","tone":"brand"},
+  {"id":"db","shape":"db","x":260,"y":150,"w":110,"label":"Postgres","sub":"orders","tone":"amber"},
+  {"id":"relay","x":430,"y":65,"label":"Outbox relay","tone":"blue"},
+  {"id":"cdc","x":430,"y":235,"label":"Debezium","sub":"tails the WAL","tone":"blue"},
+  {"id":"k","shape":"queue","x":570,"y":150,"w":100,"label":"Kafka","tone":"green"}
+ ],
+ "edges":[
+  {"from":"svc","to":"db"},
+  {"from":"db","to":"relay","label":"poll"},
+  {"from":"relay","to":"k"},
+  {"from":"db","to":"cdc","label":"WAL"},
+  {"from":"cdc","to":"k"},
+  {"from":"svc","to":"k","dashed":true,"hidden":true,"via":[{"x":150,"y":18},{"x":570,"y":18}],"label":"publish"}
+ ],
+ "scenarios":[
+  {"label":"Naive dual write","steps":[
+   {"caption":"The service saves order 7 to Postgres. That commit succeeds.",
+    "set":{"relay":{"dim":true},"cdc":{"dim":true}},
+    "edgeSet":{"svc>k":{"hidden":false}},
+    "packets":[{"from":"svc","to":"db","label":"INSERT"}],
+    "then":{"db":{"sub":"order 7 saved"}}},
+   {"caption":"Next it should publish <code>OrderPlaced</code> to Kafka, but the process crashes first.",
+    "set":{"svc":{"down":true}},
+    "packets":[{"from":"svc","to":"k","label":"event","lost":true,"tone":"red"}]},
+   {"caption":"The database has the order, but nobody downstream ever hears about it, so it never ships. Publishing first and saving second is just as bad: an event for an order that does not exist.",
+    "set":{"k":{"badge":"no event","badgeTone":"red"}}}
+  ]},
+  {"label":"Transactional outbox","steps":[
+   {"caption":"In <b>one database transaction</b>, the service inserts the order row and an <code>outbox</code> row describing the event. Either both are committed or neither is.",
+    "set":{"cdc":{"dim":true}},
+    "packets":[{"from":"svc","to":"db","label":"tx"}],
+    "then":{"db":{"sub":"order + outbox row"}}},
+   {"caption":"A separate relay polls the outbox table, publishes each unsent row to Kafka, and then marks it sent.",
+    "seq":true,
+    "packets":[{"from":"db","to":"relay","label":"row","dur":800},{"from":"relay","to":"k","label":"event","dur":800}],
+    "then":{"db":{"sub":"outbox row sent"}}},
+   {"caption":"If the relay crashes after publishing but before marking the row, it publishes again on restart. So delivery is <b>at least once</b>: consumers dedupe by event id.",
+    "set":{"relay":{"badge":"restarted","badgeTone":"amber"}},
+    "packets":[{"from":"relay","to":"k","label":"again"}],
+    "then":{"k":{"badge":"duplicate, deduped","badgeTone":"amber"}}}
+  ]},
+  {"label":"Change data capture","steps":[
+   {"caption":"The service only writes to its database, as usual. Every commit is recorded in the write ahead log (WAL or binlog).",
+    "set":{"relay":{"dim":true}},
+    "packets":[{"from":"svc","to":"db","label":"INSERT"}],
+    "then":{"db":{"sub":"commit in WAL"}}},
+   {"caption":"Debezium reads the WAL like a replica would and streams every committed change into Kafka. No application code changes at all.",
+    "seq":true,
+    "packets":[{"from":"db","to":"cdc","label":"change","dur":800},{"from":"cdc","to":"k","label":"row event","dur":800}]},
+   {"caption":"Search indexes, caches and analytics stay in sync from that stream. Trade off: raw row changes expose your table layout, so many teams combine CDC with an outbox table to emit clean domain events.",
+    "set":{"k":{"badge":"search, cache, BI","badgeTone":"green"}}}
+  ]}
+ ]
+}
+</script></div>
+
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>If your design writes to a database and also emits an event, the interviewer may ask "what if the publish fails?" Answer with the outbox pattern or CDC. It is one of the clearest signals of production experience.</p>
+  </div>
+</section>
+
+<section class="topic" id="batch-stream">
+  <h2>Batch versus stream processing</h2>
+  <p class="sub">Process the pile at night, or process each drop as it falls.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You wrote that for Big Data, disk I/O is the slowest, network I/O is expensive (Map Reduce operations), and RAM or memory I/O is the fastest, which is what Spark does with in memory computation. Reading 1 MB sequentially: memory about 250 µs, network about 10 ms, disk about 30 ms.</p>
+  </div>
+
+  <div class="viz" data-viz="bars"><script type="application/json">
+{
+ "title":"Reading 1 MB: memory versus network versus disk",
+ "items":[
+  {"label":"Memory (RAM)","value":250,"display":"250 µs","tone":"green"},
+  {"label":"Network","value":10000,"display":"10 ms","tone":"amber"},
+  {"label":"Disk","value":30000,"display":"30 ms","tone":"red"}
+ ],
+ "log":false,
+ "caption":"Numbers from your notes. On a linear scale memory is barely a sliver: about 120 times faster than disk. MapReduce writes to disk between every stage; Spark keeps intermediate data in memory, which is where its 10 to 100 times speedup on multi step jobs comes from."
+}
+</script></div>
+
+  <table>
+    <thead><tr><th></th><th>Batch</th><th>Stream</th></tr></thead>
+    <tbody>
+      <tr><td>Input</td><td>A bounded dataset, like yesterday's logs</td><td>An unbounded, never ending flow of events</td></tr>
+      <tr><td>Latency</td><td>Minutes to hours</td><td>Milliseconds to seconds</td></tr>
+      <tr><td>Examples</td><td>Monthly invoices, nightly reports, model training</td><td>Fraud detection, live dashboards, surge pricing, trending topics</td></tr>
+      <tr><td>Tools</td><td>Hadoop MapReduce, Spark, Hive, BigQuery</td><td>Kafka Streams, Apache Flink, Spark Structured Streaming</td></tr>
+      <tr><td>Hard parts</td><td>Long runtimes, stale results</td><td>Late events, windows, state, exactly once</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Batch","text":"Collect a bounded pile of data, then process all of it in one scheduled run.","viz":"flow","opts":{
+  "title":"Nightly batch job",
+  "width":640,"height":240,
+  "nodes":[
+   {"id":"src","shape":"user","x":65,"y":105,"label":"Users"},
+   {"id":"lake","shape":"db","x":210,"y":120,"w":110,"label":"Raw logs","sub":"in S3 or HDFS","tone":"amber"},
+   {"id":"job","x":380,"y":120,"w":120,"label":"Spark job","sub":"runs at 2 am","tone":"brand"},
+   {"id":"out","shape":"db","x":555,"y":120,"w":110,"label":"Report table","tone":"green"}
+  ],
+  "edges":[{"from":"src","to":"lake"},{"from":"lake","to":"job","label":"read all"},{"from":"job","to":"out"}],
+  "steps":[
+   {"caption":"All day, events are simply stored. Nothing is computed yet.",
+    "packets":[{"from":"src","to":"lake","count":6,"gap":250}],
+    "then":{"lake":{"badge":"24 h of data"}}},
+   {"caption":"At 2 am the scheduler starts the job. It reads the <b>whole bounded dataset</b>, crunches it in parallel, and writes the results.",
+    "set":{"lake":{"badge":"24 h of data"},"job":{"hl":true}},
+    "packets":[{"from":"lake","to":"job","count":4,"gap":200},{"from":"job","to":"out","delay":1200,"tone":"green"}],
+    "then":{"job":{"hl":false},"out":{"badge":"ready at 3 am","badgeTone":"green"}}},
+   {"caption":"Simple, efficient and exactly correct, but the answer is hours old. Great for invoices, reports and model training; useless for fraud that is happening right now.",
+    "set":{"lake":{"badge":""},"out":{"badge":"hours stale","badgeTone":"amber"}}}
+  ]}},
+ {"label":"Stream","text":"Process each event as it arrives, keeping running state in windows.","viz":"flow","opts":{
+  "title":"Streaming with a one minute window",
+  "width":640,"height":240,
+  "nodes":[
+   {"id":"src","shape":"user","x":65,"y":105,"label":"Clicks"},
+   {"id":"k","shape":"queue","x":210,"y":120,"w":100,"label":"Kafka","tone":"amber"},
+   {"id":"f","x":385,"y":120,"w":150,"label":"Flink job","sub":"window 12:00 to 12:01","tone":"brand"},
+   {"id":"d","x":560,"y":120,"w":110,"label":"Live dashboard","tone":"green"}
+  ],
+  "edges":[{"from":"src","to":"k"},{"from":"k","to":"f"},{"from":"f","to":"d"}],
+  "steps":[
+   {"caption":"Events flow in continuously. The Flink job keeps a running count per user in a <b>tumbling</b> one minute window (fixed, non overlapping).",
+    "packets":[{"from":"src","to":"k","count":5,"gap":220},{"from":"k","to":"f","count":5,"gap":220,"delay":800}],
+    "then":{"f":{"badge":"count 5"}}},
+   {"caption":"A phone recorded a click at 12:00:50 but it arrives late, at 12:01:10. Flink uses <b>event time</b>, so it belongs in the 12:00 window, and the <b>watermark</b> keeps that window open a little longer to catch stragglers.",
+    "set":{"f":{"badge":"count 5"}},
+    "packets":[{"from":"src","to":"k","label":"late","tone":"amber"},{"from":"k","to":"f","label":"late","tone":"amber","delay":1000}],
+    "then":{"f":{"badge":"count 6"}}},
+   {"caption":"Once the watermark passes 12:01, the window closes and its result is emitted within seconds. The state is checkpointed so a crash does not lose the counts.",
+    "set":{"f":{"badge":"count 6"}},
+    "packets":[{"from":"f","to":"d","label":"6","tone":"green"}],
+    "then":{"f":{"badge":"","sub":"window 12:01 to 12:02"},"d":{"badge":"seconds fresh","badgeTone":"green"}}}
+  ]}}
+]}
+</script></div>
+
+  <h3>MapReduce versus Spark</h3>
+  <p><strong>MapReduce</strong> splits work into a map phase and a reduce phase and writes intermediate results to disk between every stage. That makes it reliable but slow for multi step jobs. <strong>Spark</strong> keeps intermediate data in memory as much as it can and plans the whole job as a graph, which is why it is often 10 to 100 times faster for iterative work like machine learning. Exactly the memory versus disk point in your notes.</p>
+
+  <h3>Streaming concepts worth knowing</h3>
+  <ul>
+    <li><strong>Windows:</strong> tumbling (fixed, non overlapping, "per minute"), sliding (overlapping), session (gaps of inactivity close the window).</li>
+    <li><strong>Event time vs processing time:</strong> a phone may send an event it recorded 5 minutes ago. Flink uses <strong>watermarks</strong> to decide when a window is complete enough.</li>
+    <li><strong>State:</strong> counting clicks per user means the stream processor holds state, which must be checkpointed for recovery.</li>
+  </ul>
+
+  <h3>Lambda and Kappa architectures</h3>
+  <div class="grid2">
+    <div class="card"><h4>Lambda architecture</h4><p>Run two paths: a batch layer that is slow but exactly correct, and a speed layer that is fast but approximate. A serving layer merges them. Downside: you write and maintain the same logic twice.</p></div>
+    <div class="card"><h4>Kappa architecture</h4><p>Only a streaming path. Keep the raw events in Kafka; to recompute, replay the log through a new version of the stream job. Simpler, and the modern default when your streaming engine is solid.</p></div>
+  </div>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Lambda architecture","text":"Two paths over the same data, merged at query time.","viz":"flow","opts":{
+  "title":"Lambda: batch layer plus speed layer",
+  "width":640,"height":270,
+  "nodes":[
+   {"id":"k","shape":"queue","x":80,"y":135,"w":100,"label":"Kafka","tone":"amber"},
+   {"id":"b","x":280,"y":60,"w":130,"label":"Batch layer","sub":"Spark, exact, slow","tone":"brand"},
+   {"id":"s","x":280,"y":210,"w":130,"label":"Speed layer","sub":"Flink, fast, approx","tone":"blue"},
+   {"id":"sv","shape":"db","x":470,"y":135,"w":110,"label":"Serving layer","tone":"green"},
+   {"id":"u","shape":"user","x":590,"y":125,"label":"Query"}
+  ],
+  "edges":[{"from":"k","to":"b"},{"from":"k","to":"s"},{"from":"b","to":"sv","label":"nightly"},{"from":"s","to":"sv","label":"live"},{"from":"sv","to":"u"}],
+  "steps":[
+   {"caption":"Every event goes down <b>two</b> paths at once.",
+    "packets":[{"from":"k","to":"b","count":3,"gap":250},{"from":"k","to":"s","count":3,"gap":250,"tone":"blue"}]},
+   {"caption":"The speed layer updates results within seconds. The batch layer recomputes everything precisely every night and overwrites the approximate numbers.",
+    "packets":[{"from":"s","to":"sv","tone":"blue","count":3,"gap":300},{"from":"b","to":"sv","label":"recompute","delay":900}]},
+   {"caption":"A query merges both views. It works, but the same logic is written <b>twice</b>, in two frameworks, and the two must agree. That maintenance cost is Lambda's big downside.",
+    "packets":[{"from":"sv","to":"u","tone":"green"}],
+    "then":{"b":{"badge":"code copy 1","badgeTone":"red"},"s":{"badge":"code copy 2","badgeTone":"red"}}}
+  ]}},
+ {"label":"Kappa architecture","text":"One streaming path; recompute by replaying the retained log.","viz":"flow","opts":{
+  "title":"Kappa: just replay the log",
+  "width":640,"height":270,
+  "nodes":[
+   {"id":"k","shape":"queue","x":80,"y":135,"w":100,"label":"Kafka","sub":"long retention","tone":"amber"},
+   {"id":"v1","x":280,"y":60,"w":120,"label":"Stream job v1","tone":"blue"},
+   {"id":"v2","x":280,"y":210,"w":120,"label":"Stream job v2","tone":"brand","hidden":true},
+   {"id":"t1","shape":"db","x":480,"y":60,"w":100,"label":"Table v1","tone":"green"},
+   {"id":"t2","shape":"db","x":480,"y":210,"w":100,"label":"Table v2","tone":"green","hidden":true}
+  ],
+  "edges":[{"from":"k","to":"v1"},{"from":"k","to":"v2"},{"from":"v1","to":"t1"},{"from":"v2","to":"t2"}],
+  "steps":[
+   {"caption":"A single streaming job keeps Table v1 up to date. There is no batch layer at all.",
+    "packets":[{"from":"k","to":"v1","count":3,"gap":300},{"from":"v1","to":"t1","count":3,"gap":300,"delay":900}]},
+   {"caption":"You find a bug, or need a new metric. Deploy job v2 next to v1 and let it <b>replay the log from offset 0</b> into a fresh Table v2.",
+    "set":{"v2":{"hidden":false,"badge":"from offset 0"},"t2":{"hidden":false}},
+    "packets":[{"from":"k","to":"v2","count":7,"gap":140},{"from":"v2","to":"t2","count":7,"gap":140,"delay":800}]},
+   {"caption":"When v2 has caught up to the live end of the log, switch readers to Table v2 and retire v1. One codebase, one engine.",
+    "set":{"v2":{"hidden":false,"badge":"caught up","badgeTone":"green"},"t2":{"hidden":false,"badge":"live","badgeTone":"green"},"v1":{"dim":true},"t1":{"dim":true}}}
+  ]}}
+]}
+</script></div>
+</section>
+
+<section class="topic" id="serverless-scheduling">
+  <h2>Serverless functions and job schedulers</h2>
+  <p class="sub">For work that comes and goes, and work that must happen on a clock.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You wrote that <strong>Lambda / Serverless</strong> is used when you have intermittent operations or low compute services, "when there is time to take rest".</p>
+  </div>
+
+  <p>Serverless functions (AWS Lambda, Google Cloud Functions, Azure Functions) run your code only when triggered: by an HTTP call, a new file in S3, a message on a queue, or a timer. You pay per invocation and per millisecond, and scaling from zero to thousands of copies is automatic.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"Serverless: from zero to many and back",
+ "width":640,"height":290,
+ "nodes":[
+  {"id":"u","shape":"user","x":60,"y":140,"label":"Uploads"},
+  {"id":"s3","shape":"db","x":200,"y":150,"w":100,"label":"S3 bucket","tone":"amber"},
+  {"id":"f1","x":390,"y":60,"w":120,"label":"Function","sub":"copy 1","tone":"brand","hidden":true},
+  {"id":"f2","x":390,"y":150,"w":120,"label":"Function","sub":"copy 2","tone":"brand","hidden":true},
+  {"id":"f3","x":390,"y":240,"w":120,"label":"Function","sub":"copy 3","tone":"brand","hidden":true},
+  {"id":"t","shape":"db","x":565,"y":150,"w":100,"label":"Thumbnails","tone":"green"}
+ ],
+ "edges":[{"from":"u","to":"s3"},{"from":"s3","to":"f1","label":"trigger"},{"from":"s3","to":"f2"},{"from":"s3","to":"f3"},{"from":"f1","to":"t"},{"from":"f2","to":"t"},{"from":"f3","to":"t"}],
+ "steps":[
+  {"caption":"Nobody is uploading. <b>Zero</b> copies of the function are running, and you pay nothing. This is the time to take rest from your notes.",
+   "set":{"s3":{"badge":"idle","badgeTone":"muted"}}},
+  {"caption":"The first photo lands in S3 and triggers the function. A new copy must start: that is a <b>cold start</b>, typically a few hundred milliseconds, more for heavy runtimes.",
+   "set":{"f1":{"hidden":false,"badge":"cold start","badgeTone":"amber"}},
+   "seq":true,
+   "packets":[{"from":"u","to":"s3","label":"photo","dur":700},{"from":"s3","to":"f1","dur":700},{"from":"f1","to":"t","dur":700}],
+   "then":{"f1":{"badge":"warm","badgeTone":"green"}}},
+  {"caption":"A burst of uploads. Each copy handles one event at a time, so the platform starts more copies automatically. No capacity planning on your side.",
+   "set":{"f1":{"hidden":false},"f2":{"hidden":false,"badge":"cold start","badgeTone":"amber"},"f3":{"hidden":false,"badge":"cold start","badgeTone":"amber"}},
+   "packets":[{"from":"u","to":"s3","count":3,"gap":150},{"from":"s3","to":"f1","delay":800},{"from":"s3","to":"f2","delay":950},{"from":"s3","to":"f3","delay":1100},{"from":"f1","to":"t","delay":1900},{"from":"f2","to":"t","delay":2050},{"from":"f3","to":"t","delay":2200}],
+   "then":{"f2":{"badge":"warm","badgeTone":"green"},"f3":{"badge":"warm","badgeTone":"green"}}},
+  {"caption":"Traffic stops. After some idle minutes the copies are reclaimed and the bill returns to zero. You paid per request and per millisecond actually used.",
+   "set":{"f1":{"hidden":true},"f2":{"hidden":true},"f3":{"hidden":true},"s3":{"badge":"idle","badgeTone":"muted"}}}
+ ]
+}
+</script></div>
+
+  <table>
+    <thead><tr><th>Great fit</th><th>Poor fit</th></tr></thead>
+    <tbody>
+      <tr><td>Thumbnail generation when an image is uploaded</td><td>Long running jobs (Lambda caps at 15 minutes)</td></tr>
+      <tr><td>Processing queue messages in bursts</td><td>Steady high traffic, where a container is cheaper</td></tr>
+      <tr><td>Webhooks and glue code</td><td>Latency critical paths that cannot tolerate cold starts</td></tr>
+      <tr><td>Scheduled cleanup tasks</td><td>Holding long lived connections like WebSockets in memory</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="calc"><script type="application/json">
+{
+ "title":"Serverless or an always on container?",
+ "inputs":[
+  {"id":"req","label":"Invocations per month","min":10000,"max":5000000000,"log":true,"value":5000000,"format":"num"},
+  {"id":"ms","label":"Average duration","min":10,"max":5000,"step":10,"value":200,"format":"raw","unit":"ms"},
+  {"id":"mb","label":"Memory per function","min":128,"max":4096,"step":128,"value":512,"format":"raw","unit":"MB"},
+  {"id":"box","label":"Container cost per month","min":5,"max":1000,"step":5,"value":60,"format":"raw","unit":"USD"}
+ ],
+ "outputs":[
+  {"label":"Serverless bill","expr":"req/1e6*0.2 + req*ms/1000*mb/1024*0.0000166667","format":"fixed2","unit":"USD per month","tone":"brand","note":"'requests '+(req/1e6*0.2).toFixed(2)+' + compute '+(req*ms/1000*mb/1024*0.0000166667).toFixed(2)"},
+  {"label":"Always on container","expr":"box","format":"fixed2","unit":"USD per month","tone":"green"},
+  {"label":"Average busy copies","expr":"req/(30*86400)*ms/1000","format":"fixed2","tone":"amber","note":"'average concurrency, before bursts'"},
+  {"label":"Verdict","expr":"(req/1e6*0.2 + req*ms/1000*mb/1024*0.0000166667) < box ? 'serverless is cheaper' : 'the container is cheaper'","format":"raw","tone":"blue","note":"'cheaper by '+abs(box-(req/1e6*0.2 + req*ms/1000*mb/1024*0.0000166667)).toFixed(0)+' USD a month'"}
+ ],
+ "presets":[
+  {"label":"Intermittent thumbnails","values":{"req":500000,"ms":300,"mb":1024,"box":60}},
+  {"label":"Steady busy API","values":{"req":500000000,"ms":100,"mb":512,"box":300}},
+  {"label":"Nightly cleanup","values":{"req":10000,"ms":5000,"mb":512,"box":20}}
+ ],
+ "caption":"Uses AWS Lambda list prices (0.20 USD per million requests plus about 0.0000167 USD per GB second, ignoring the free tier). Spiky, intermittent work favours serverless; steady high traffic favours a container you keep busy."
+}
+</script></div>
+
+  <h3>Job schedulers and cron</h3>
+  <p>A single cron job on one machine is a single point of failure, and if you run it on every machine it fires many times. For distributed scheduling you want one of these:</p>
+  <ul>
+    <li><strong>Leader elected scheduler:</strong> only the elected leader fires jobs (see leader election in Phase 7).</li>
+    <li><strong>Managed schedulers:</strong> Amazon EventBridge Scheduler, Google Cloud Scheduler, Kubernetes CronJobs.</li>
+    <li><strong>Workflow engines:</strong> Airflow for data pipelines (jobs as a DAG), Temporal for durable business workflows.</li>
+    <li><strong>Delay queues:</strong> "send this reminder in 24 hours" is often a message with a delivery timestamp rather than a cron job.</li>
+  </ul>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"Who fires the scheduled job?",
+ "hint":"Pick a setup",
+ "width":640,"height":290,
+ "intro":"At midnight on the first of the month, the system must generate each customer's invoice exactly once. Three servers run the app.",
+ "nodes":[
+  {"id":"s1","x":110,"y":60,"label":"Server 1","tone":"brand"},
+  {"id":"s2","x":110,"y":145,"label":"Server 2","tone":"brand"},
+  {"id":"s3","x":110,"y":230,"label":"Server 3","tone":"brand"},
+  {"id":"db","shape":"db","x":500,"y":145,"w":120,"label":"Billing DB","sub":"0 invoices","tone":"green"}
+ ],
+ "edges":[{"from":"s1","to":"db"},{"from":"s2","to":"db"},{"from":"s3","to":"db"}],
+ "scenarios":[
+  {"label":"Cron on every server","steps":[
+   {"caption":"The same crontab is deployed to every server, so at 00:00 <b>all three</b> fire the job.",
+    "set":{"s1":{"badge":"00:00"},"s2":{"badge":"00:00"},"s3":{"badge":"00:00"}},
+    "packets":[{"from":"s1","to":"db","label":"invoice"},{"from":"s2","to":"db","label":"invoice"},{"from":"s3","to":"db","label":"invoice"}],
+    "then":{"db":{"sub":"3 invoices","badge":"tripled","badgeTone":"red","tone":"red"}}},
+   {"caption":"Every customer is billed three times. Running it on only one machine instead makes that machine a single point of failure."}
+  ]},
+  {"label":"Leader elected scheduler","steps":[
+   {"caption":"The servers elect a <b>leader</b> (via a lease in ZooKeeper, etcd or a database lock). Only the leader fires jobs.",
+    "set":{"s1":{"badge":"leader","badgeTone":"green"}},
+    "packets":[{"from":"s1","to":"db","label":"invoice"}],
+    "then":{"db":{"sub":"1 invoice"}}},
+   {"caption":"Server 1 dies. Its lease expires and server 2 wins the next election.",
+    "set":{"s1":{"down":true,"badge":""},"s2":{"badge":"leader","badgeTone":"green"},"db":{"sub":"1 invoice"}}},
+   {"caption":"Next month, server 2 fires the job. No single point of failure, and normally exactly one run.",
+    "packets":[{"from":"s2","to":"db","label":"invoice"}],
+    "then":{"db":{"sub":"next month done"}}}
+  ]},
+  {"label":"Failover double fire","steps":[
+   {"caption":"Leader server 1 starts the job, then freezes in a long garbage collection pause before it finishes.",
+    "set":{"s1":{"badge":"leader","badgeTone":"green"}},
+    "packets":[{"from":"s1","to":"db","label":"invoice"}],
+    "then":{"db":{"sub":"1 invoice"},"s1":{"tone":"amber","sub":"frozen"}}},
+   {"caption":"Its lease expires, so server 2 becomes leader and, seeing the job not marked complete, fires it <b>again</b>.",
+    "set":{"s1":{"badge":"old leader","badgeTone":"amber"},"s2":{"badge":"leader","badgeTone":"green"}},
+    "packets":[{"from":"s2","to":"db","label":"invoice"}]},
+   {"caption":"Because the job is idempotent (generate the invoice for month 2026 11 only if it does not exist, backed by a unique key), the second run changes nothing. Schedulers can double fire, so design for it.",
+    "set":{"db":{"badge":"duplicate skipped","badgeTone":"green"}}}
+  ]}
+ ]
+}
+</script></div>
+  <div class="callout warn"><strong>Common mistake</strong>
+    <p>Assuming a scheduled job runs exactly once. Schedulers can double fire after failovers. Make scheduled jobs idempotent too, for example "generate invoice for month 2026 11 if not already generated".</p>
+  </div>
+</section>
+
+<section class="topic" id="recap">
+  <h2>Recap and practice questions</h2>
+  <p class="sub">Say these out loud as if you were in the interview room.</p>
+
+  <div class="recap">
+    <h3>What you should now be able to explain</h3>
+    <ul>
+      <li>Synchronous calls are simple but chain failures together; async decouples time and absorbs throughput mismatch.</li>
+      <li>Callbacks with a job id, webhooks and polling are ways to return results of long jobs.</li>
+      <li>Queues distribute work to one consumer; publish subscribe broadcasts to every subscriber.</li>
+      <li>Kafka is a partitioned, replicated, append only log. Order is per partition. Consumers pull and track offsets.</li>
+      <li>Durability comes from replication factor 3, acks=all and min.insync.replicas=2.</li>
+      <li>At least once plus idempotent consumers gives effectively exactly once.</li>
+      <li>Retries need backoff with jitter, a max count and a dead letter queue.</li>
+      <li>Outbox or CDC solves the dual write problem; CQRS and event sourcing reshape reads and writes.</li>
+      <li>Batch for big bounded data, stream for real time; Kappa simplifies Lambda.</li>
+    </ul>
+  </div>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{
+ "title":"Everything together: your web crawler with Kafka",
+ "hint":"Pick a scenario and explain it out loud",
+ "width":680,"height":300,
+ "intro":"This is the design from your notes, rebuilt with this phase's tools. Pick a scenario, then try narrating it as you would in an interview.",
+ "zones":[{"x":275,"y":18,"w":130,"h":268,"label":"Group loaders","tone":"green"}],
+ "nodes":[
+  {"id":"r","x":75,"y":150,"w":100,"label":"URL Reader","sub":"fast","tone":"brand"},
+  {"id":"t1","shape":"queue","x":200,"y":150,"w":90,"label":"urls","sub":"by domain","tone":"amber"},
+  {"id":"l1","x":340,"y":70,"w":100,"label":"Loader 1","tone":"green"},
+  {"id":"l2","x":340,"y":150,"w":100,"label":"Loader 2","tone":"green"},
+  {"id":"l3","x":340,"y":230,"w":100,"label":"Loader 3","tone":"green","hidden":true},
+  {"id":"t2","shape":"queue","x":480,"y":150,"w":90,"label":"pages","tone":"amber"},
+  {"id":"d","x":610,"y":150,"w":100,"label":"Duplicate
+finder","tone":"blue"}
+ ],
+ "edges":[
+  {"from":"r","to":"t1"},
+  {"from":"t1","to":"l1"},{"from":"t1","to":"l2"},{"from":"t1","to":"l3"},
+  {"from":"l1","to":"t2"},{"from":"l2","to":"t2"},{"from":"l3","to":"t2"},
+  {"from":"t2","to":"d"}
+ ],
+ "scenarios":[
+  {"label":"Steady flow","steps":[
+   {"caption":"The URL Reader publishes URLs to the <code>urls</code> topic, keyed by domain, and moves on. It never waits for a page to load: <b>async decoupling</b>.",
+    "packets":[{"from":"r","to":"t1","count":4,"gap":250}]},
+   {"caption":"Content loaders form one <b>consumer group</b>, so the partitions are shared out between them (queue behaviour). Each domain stays with one loader, which keeps per domain politeness easy.",
+    "packets":[{"from":"t1","to":"l1","count":2,"gap":400},{"from":"t1","to":"l2","count":2,"gap":400,"delay":200}]},
+   {"caption":"Fetched pages go to the <code>pages</code> topic for the duplicate finder. Each stage scales and fails on its own.",
+    "packets":[{"from":"l1","to":"t2","count":2,"gap":400},{"from":"l2","to":"t2","count":2,"gap":400,"delay":200},{"from":"t2","to":"d","count":4,"gap":250,"delay":900}]}
+  ]},
+  {"label":"URL spike","steps":[
+   {"caption":"The reader suddenly finds a huge sitemap and produces far faster than loaders can fetch. The topic absorbs it: <b>backpressure</b> as a growing lag, not a crash.",
+    "packets":[{"from":"r","to":"t1","count":8,"gap":130}],
+    "then":{"t1":{"badge":"lag 40 K","badgeTone":"red"}}},
+   {"caption":"A lag alert fires and autoscaling adds Loader 3 (allowed because there are more partitions than loaders). After a short rebalance, three loaders drain the backlog.",
+    "set":{"t1":{"badge":"lag 40 K","badgeTone":"red"},"l3":{"hidden":false,"badge":"new"}},
+    "packets":[{"from":"t1","to":"l1","count":3,"gap":300},{"from":"t1","to":"l2","count":3,"gap":300,"delay":100},{"from":"t1","to":"l3","count":3,"gap":300,"delay":200}],
+    "then":{"t1":{"badge":"lag falling","badgeTone":"amber"}}}
+  ]},
+  {"label":"A loader crashes","steps":[
+   {"caption":"Loader 2 crashes in the middle of a batch, before committing its offsets.",
+    "set":{"l2":{"down":true}},
+    "packets":[{"from":"t1","to":"l2","lost":true,"count":2,"gap":300}]},
+   {"caption":"The group rebalances: Loader 1 takes over Loader 2's partitions and resumes from the last <b>committed offset</b>. A few URLs are fetched twice (at least once), which is harmless because the duplicate finder is idempotent.",
+    "set":{"l2":{"down":true},"l1":{"sub":"took over P1","hl":true}},
+    "packets":[{"from":"t1","to":"l1","count":4,"gap":250},{"from":"l1","to":"t2","count":4,"gap":250,"delay":900}]},
+   {"caption":"Nothing upstream or downstream noticed: no cascading failure. That one sentence, and why it is true, is a strong close to an interview answer.",
+    "set":{"l2":{"down":true},"l1":{"sub":"took over P1"}},
+    "packets":[{"from":"r","to":"t1","count":2,"gap":300},{"from":"t2","to":"d","count":2,"gap":300}]}
+  ]}
+ ]
+}
+</script></div>
+
+  <details class="qa"><summary>Why might you put a queue between an API and a worker service?</summary><div class="ans"><p>To decouple them in time, absorb traffic spikes, let the worker be down briefly without losing requests, scale workers independently based on queue depth, and return a fast response to the user. The cost is eventual consistency and the need to handle duplicates and failures.</p></div></details>
+
+  <details class="qa"><summary>Kafka promises ordering. Can a consumer still see "order paid" before "order created"?</summary><div class="ans"><p>Yes, if the two events were written to different partitions, because Kafka only orders within a partition. Use the order id as the message key so all events for one order hash to the same partition. Also keep producer retries safe with idempotence enabled so retries do not reorder records.</p></div></details>
+
+  <details class="qa"><summary>How would you guarantee a payment is not charged twice when consuming from a queue?</summary><div class="ans"><p>Accept at least once delivery and make the consumer idempotent. Attach an idempotency key (the payment id) to each message, record processed keys in the database inside the same transaction as the effect, or rely on a unique constraint. Also pass the idempotency key to the payment provider so their side deduplicates too.</p></div></details>
+
+  <details class="qa"><summary>What is consumer lag and what do you do when it keeps growing?</summary><div class="ans"><p>Lag is the gap between the newest offset in a partition and the offset the consumer group has committed. If it grows, consumers are slower than producers. Add consumers (up to the partition count), increase partitions for future scale, speed up processing with batching, find slow downstream calls, or shed low priority work. Alert on lag as a key health metric.</p></div></details>
+
+  <details class="qa"><summary>RabbitMQ or Kafka for sending password reset emails? Why?</summary><div class="ans"><p>Either works, but RabbitMQ or SQS is the natural fit: it is a simple job queue, each email should be handled by one worker, there is no need to replay history, and per message acks plus a DLQ are built in. Kafka is better when many consumers need the same event stream or you need replay.</p></div></details>
+
+  <details class="qa"><summary>Explain the dual write problem and two ways to solve it.</summary><div class="ans"><p>Writing to a database and publishing to a broker are two separate operations; a crash between them leaves the systems inconsistent. Solve it with the transactional outbox (write the event to an outbox table in the same transaction, then relay it) or with change data capture (stream the database's commit log into Kafka with a tool like Debezium).</p></div></details>
+
+  <details class="qa"><summary>What is a poison message and how do you stop it from blocking a Kafka partition?</summary><div class="ans"><p>A message that fails every time it is processed, for example because it is malformed. In Kafka a stuck message blocks everything behind it in that partition. Retry a few times with backoff, then publish it to a retry topic or a dead letter topic and commit the offset so the partition keeps moving. Alert on the DLQ and replay after fixing the bug.</p></div></details>
+
+  <details class="qa"><summary>Choreography or orchestration for a five step checkout with refunds on failure?</summary><div class="ans"><p>Orchestration is usually better for a long flow with compensation, because the whole process and its failure paths live in one place, which is easier to reason about, monitor and change. Choreography suits simpler flows where independent services react to an event without a strict sequence.</p></div></details>
+
+  <details class="qa"><summary>What is the difference between Lambda and Kappa architecture?</summary><div class="ans"><p>Lambda runs a batch layer for accuracy and a speed layer for low latency, then merges them, which means maintaining two codebases. Kappa uses only a stream processor and reprocesses history by replaying the retained log, which is simpler when the stream engine supports exactly once and stateful processing.</p></div></details>
+
+  <details class="qa"><summary>When is serverless a bad choice?</summary><div class="ans"><p>For steady high throughput workloads (containers are cheaper), long running jobs beyond the execution limit, latency critical paths sensitive to cold starts, and anything that needs long lived in memory state or persistent connections such as chat WebSocket servers.</p></div></details>
+
+  <details class="qa"><summary>In the web crawler from your notes, where exactly would you put Kafka and why?</summary><div class="ans"><p>Between the URL Reader and the Content Loader (a topic of URLs to fetch), and between the Content Loader and the Duplicate Finder (a topic of fetched pages). The URL Reader is fast and fetching pages is slow, so the topic buffers the difference, Content Loaders scale horizontally as a consumer group, and a crash in one stage no longer cascades into the others. Partitioning the URL topic by domain also helps politeness, since one consumer handles one domain's rate limit.</p></div></details>
+</section>
+
+</main>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>

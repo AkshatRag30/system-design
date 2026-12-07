@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phase 4 · Load Balancing, Caching, CDN and Rate Limiting</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-phase="4">
+<div class="layout">
+<nav class="toc"></nav>
+<main>
+
+<div class="hero">
+  <div class="kicker">Phase 4 of 9 · Intermediate</div>
+  <h1>Load Balancing, Caching, CDN and Rate Limiting</h1>
+  <p>These four tools show up in almost every design you will ever draw. Load balancers spread the work, caches avoid repeating it, CDNs move it closer to users, and rate limiters protect you from too much of it.</p>
+  <div class="meta"><span>~60 min read</span><span>14 topics</span><span>Covers notes pages 16 to 18, 20, 38</span></div>
+</div>
+
+<!-- 1 WHY LB -->
+<section class="topic" id="why-load-balancers">
+  <h2>Why load balancers exist</h2>
+  <p class="sub">Horizontal scaling is useless if all the traffic still lands on one box.</p>
+
+  <p>Imagine a supermarket that opens five new checkout counters, but there is no one telling shoppers which counter to use. Everyone queues at counter 1 because it is nearest the door. The new counters sit idle. A load balancer is the friendly staff member at the front who says "counter 4 is free, go there".</p>
+  <p>Technically, a <strong>load balancer (LB)</strong> is a component that receives incoming requests and distributes them across a pool of backend servers, so that no single server is overwhelmed, capacity is used efficiently, and failed servers are taken out of rotation.</p>
+
+  <figure class="svg">
+    <svg viewBox="0 0 560 220" width="560" role="img" aria-label="Clients, load balancer and servers">
+      <g style="fill:var(--brand-soft);stroke:var(--brand);stroke-width:2">
+        <circle cx="45" cy="50" r="18"/><circle cx="45" cy="110" r="18"/><circle cx="45" cy="170" r="18"/>
+      </g>
+      <g style="fill:var(--brand-ink);font-size:11px" text-anchor="middle"><text x="45" y="54">C1</text><text x="45" y="114">C2</text><text x="45" y="174">C3</text></g>
+      <g style="stroke:var(--muted);stroke-width:1.8"><line x1="63" y1="55" x2="200" y2="100"/><line x1="63" y1="110" x2="200" y2="110"/><line x1="63" y1="165" x2="200" y2="120"/></g>
+      <rect x="200" y="80" width="130" height="60" rx="10" style="fill:var(--amber-soft);stroke:var(--amber);stroke-width:2"/>
+      <text x="265" y="107" text-anchor="middle" style="fill:var(--amber);font-weight:700;font-size:14px">Load</text>
+      <text x="265" y="125" text-anchor="middle" style="fill:var(--amber);font-weight:700;font-size:14px">Balancer</text>
+      <g style="stroke:var(--muted);stroke-width:1.8"><line x1="330" y1="100" x2="420" y2="40"/><line x1="330" y1="110" x2="420" y2="110"/><line x1="330" y1="120" x2="420" y2="180"/></g>
+      <g style="fill:var(--green-soft);stroke:var(--green);stroke-width:2">
+        <rect x="420" y="20" width="110" height="40" rx="6"/><rect x="420" y="90" width="110" height="40" rx="6"/><rect x="420" y="160" width="110" height="40" rx="6"/>
+      </g>
+      <g style="fill:var(--green);font-size:13px;font-weight:700" text-anchor="middle"><text x="475" y="45">Server 1</text><text x="475" y="115">Server 2</text><text x="475" y="185">Server 3</text></g>
+    </svg>
+    <figcaption>The LB is the single entry point; servers behind it can be added or removed freely.</figcaption>
+  </figure>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You wrote that a load balancer balances the load across machines, ensuring that horizontal scaling is working effectively, with a sketch of many clients hitting the balancer, which fans out to several servers.</p>
+  </div>
+
+  <h3>What a load balancer actually gives you</h3>
+  <div class="grid2">
+    <div class="card"><h4>Scalability</h4><p>Add servers behind it without clients noticing. This is what makes horizontal scaling real.</p></div>
+    <div class="card"><h4>Availability</h4><p>Health checks detect dead servers and stop sending them traffic.</p></div>
+    <div class="card"><h4>Zero downtime deploys</h4><p>Drain a server, upgrade it, put it back. Rolling, blue green and canary deployments all rely on the LB.</p></div>
+    <div class="card"><h4>Security and offload</h4><p>TLS termination, hiding backend IPs, absorbing some attacks, compressing responses.</p></div>
+  </div>
+
+  <h3>Where load balancers live in a design</h3>
+  <p>Not just at the front door. A typical stack has one between users and web servers, one between web servers and internal services, and sometimes one in front of database read replicas or cache clusters. In microservices, the "load balancer" is often client side (the caller picks an instance from service discovery) or inside a service mesh sidecar.</p>
+</section>
+
+<!-- 2 ACTIVE PASSIVE -->
+<section class="topic" id="active-passive">
+  <h2>Active and passive load balancers</h2>
+  <p class="sub">Who watches the watchman? Another watchman.</p>
+
+  <p>If every request flows through one load balancer, that load balancer is now your single point of failure. So we run them in pairs.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You wrote there are two kinds: active (primary) and passive (secondary), which together lead to redundancy. By default every machine is connected to the active LB, and in the worst case the passive one comes into play. You also distinguished redundancy (duplicating a process or system) from replication (creating multiple copies of the same data), while noting people use them interchangeably.</p>
+  </div>
+
+  <table>
+    <thead><tr><th>Setup</th><th>How it works</th><th>Pros</th><th>Cons</th></tr></thead>
+    <tbody>
+      <tr><td>Active passive</td><td>One LB serves traffic. The standby watches it via heartbeats and takes over the shared virtual IP if it dies.</td><td>Simple, predictable</td><td>Standby capacity sits idle; brief blip during failover</td></tr>
+      <tr><td>Active active</td><td>Both (or all) LBs serve traffic at once, usually behind DNS or anycast.</td><td>Uses all capacity, scales out</td><td>More complex; each must handle full load if the other dies</td></tr>
+    </tbody>
+  </table>
+  <p>The usual failover mechanism is a <strong>floating (virtual) IP</strong> managed by a protocol like VRRP (keepalived). Clients always connect to the same IP, and whichever LB is currently active "owns" it.</p>
+</section>
+
+<!-- 3 HW SW -->
+<section class="topic" id="hardware-software-lb">
+  <h2>Hardware vs software load balancers</h2>
+  <p class="sub">Dedicated metal or flexible code.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>Hardware LB: a physical balancer with dedicated resources, need specific features like more security and encryption, handles more load, expensive, used by high load applications (your examples: AWS, GCP, Walmart). Software LB: not physical (virtual), shared resources on VMs or Docker images, customisable and flexible, less load, cost effective, used by lower traffic apps (your example: LinkedIn).</p>
+  </div>
+
+  <table>
+    <thead><tr><th></th><th>Hardware LB</th><th>Software LB</th></tr></thead>
+    <tbody>
+      <tr><td>Form</td><td>Dedicated appliance with custom chips (ASICs)</td><td>Program on commodity servers, VMs or containers</td></tr>
+      <tr><td>Examples</td><td>F5 BIG IP, Citrix ADC, A10</td><td>nginx, HAProxy, Envoy, Traefik, cloud LBs like AWS ELB/ALB, GCP Cloud Load Balancing</td></tr>
+      <tr><td>Cost</td><td>Very expensive, licence plus hardware</td><td>Cheap or free, pay per use in the cloud</td></tr>
+      <tr><td>Performance per box</td><td>Very high</td><td>High, and you scale by adding more instances</td></tr>
+      <tr><td>Flexibility</td><td>Vendor features only, slow to change</td><td>Highly configurable, scriptable, version controlled</td></tr>
+      <tr><td>Scaling</td><td>Buy a bigger box (vertical)</td><td>Run more copies (horizontal)</td></tr>
+    </tbody>
+  </table>
+  <div class="callout fix"><strong>Correction to your notes</strong>
+    <p>The "software means less load" idea is a bit dated. Today the biggest traffic on earth runs through software load balancers on commodity hardware. Google's Maglev, Facebook's Katran and AWS's own load balancers are all software. Cloud providers like AWS and GCP <em>offer</em> load balancing as a managed service, which is software under the hood. Hardware LBs survive mostly in traditional enterprise data centres and banks.</p>
+  </div>
+</section>
+
+<!-- 4 L4 L7 -->
+<section class="topic" id="l4-vs-l7">
+  <h2>Layer 4 vs Layer 7 load balancing</h2>
+  <p class="sub">Read the envelope, or open the letter?</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You classified network based LBs by OSI layer: in the transport layer, an L4 LB based on IP address; in the application layer, an L7 LB with access to application data.</p>
+  </div>
+
+  <p>An <strong>L4</strong> load balancer is a mail sorter who only reads the address on the envelope: source IP, destination IP, port, protocol. It forwards packets or TCP connections without understanding them. An <strong>L7</strong> load balancer opens the letter: it reads the HTTP method, URL path, headers and cookies and can make smart decisions.</p>
+
+  <table>
+    <thead><tr><th></th><th>L4 (transport)</th><th>L7 (application)</th></tr></thead>
+    <tbody>
+      <tr><td>Sees</td><td>IP, port, TCP/UDP</td><td>Full HTTP request: path, headers, cookies, body</td></tr>
+      <tr><td>Routing examples</td><td>All traffic on port 443 to this pool</td><td><code>/api/*</code> to API servers, <code>/images/*</code> to image servers, mobile users to v2</td></tr>
+      <tr><td>Speed</td><td>Faster, lower CPU, no decryption needed</td><td>Slower, must parse and often decrypt TLS</td></tr>
+      <tr><td>Features</td><td>Basic distribution, works for any TCP/UDP protocol (databases, games)</td><td>TLS termination, cookie stickiness, caching, compression, header rewrite, auth, canary routing</td></tr>
+      <tr><td>Examples</td><td>AWS NLB, LVS, Maglev</td><td>AWS ALB, nginx, Envoy, HAProxy in HTTP mode</td></tr>
+    </tbody>
+  </table>
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>A common real setup layers both: a very fast L4 tier at the edge spreads connections across many L7 proxies, which then do the smart HTTP routing. Mentioning that shows depth.</p>
+  </div>
+</section>
+
+<!-- 5 ALGORITHMS -->
+<section class="topic" id="lb-algorithms">
+  <h2>Load balancing algorithms</h2>
+  <p class="sub">How the LB decides which server gets the next request.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You covered five: round robin (every server gets an equal chance), least connection (the server with the least requests per second gets the request: S3 at 20 req/s beats S1 at 30 and S2 at 35), least response time (the server responding fastest gets it, 25 ms beat 30, 34 and 43 ms, giving it the highest throughput), weighted round robin (machines with higher configuration get more requests: 32 GB gets 4x, 16 GB gets 2x, 8 GB gets 1x), and sticky load balancing.</p>
+  </div>
+
+  <h3>1 · Round robin</h3>
+  <p>Hand requests out in order: S1, S2, S3, S1, S2, S3... No state needed except a counter. Works beautifully when servers are identical and requests cost about the same. Falls apart when one request is a 5 ms lookup and another is a 5 second report.</p>
+  <div class="flow"><span class="box">R1 → S1</span><span class="box">R2 → S2</span><span class="box">R3 → S3</span><span class="box">R4 → S1</span><span class="box">R5 → S2</span></div>
+
+  <h3>2 · Weighted round robin</h3>
+  <p>Same rotation, but each server gets a share proportional to its weight. Using your notes' example:</p>
+  <figure class="svg">
+    <svg viewBox="0 0 520 150" width="520" role="img" aria-label="Weighted round robin bars">
+      <g style="font-size:13px;fill:var(--ink)">
+        <text x="10" y="35">S1 · 32 GB · weight 4</text><text x="10" y="80">S2 · 16 GB · weight 2</text><text x="10" y="125">S3 · 8 GB · weight 1</text>
+      </g>
+      <g style="fill:var(--brand)"><rect x="190" y="20" width="280" height="22" rx="4"/></g>
+      <g style="fill:var(--green)"><rect x="190" y="65" width="140" height="22" rx="4"/></g>
+      <g style="fill:var(--amber)"><rect x="190" y="110" width="70" height="22" rx="4"/></g>
+      <g style="font-size:12px;fill:var(--ink);font-weight:700"><text x="478" y="36">4 of 7</text><text x="338" y="81">2 of 7</text><text x="268" y="126">1 of 7</text></g>
+    </svg>
+    <figcaption>Out of every 7 requests: 4 go to S1, 2 to S2, 1 to S3. Smooth variants interleave them instead of sending 4 in a row.</figcaption>
+  </figure>
+
+  <h3>3 · Least connections</h3>
+  <p>Send the request to the server currently handling the fewest active connections. Great when requests have very different durations, like WebSockets or file uploads, because a server stuck with long requests naturally receives fewer new ones. Weighted least connections combines this with capacity.</p>
+
+  <h3>4 · Least response time</h3>
+  <p>Pick the server with the lowest recent response time (often combined with fewest active connections). It adapts to servers that are slow because of garbage collection, noisy neighbours or a bad disk. It needs the LB to measure latency continuously.</p>
+
+  <h3>5 · IP hash (and other hash based methods)</h3>
+  <p><code>server = hash(client IP) mod N</code>. The same client always lands on the same server without the LB storing anything. The weakness is the <code>mod N</code>: when N changes, nearly everyone gets remapped. Consistent hashing (a few topics below) fixes exactly that.</p>
+
+  <h3>6 · Random and power of two choices</h3>
+  <p>Pure random is surprisingly decent at scale. A clever upgrade: pick <strong>two</strong> servers at random and send to the less loaded one. This "power of two choices" trick gets you close to least connections quality with almost no coordination, which is why Envoy and many large systems use it.</p>
+
+  <table>
+    <thead><tr><th>Algorithm</th><th>Needs state?</th><th>Best when</th><th>Watch out for</th></tr></thead>
+    <tbody>
+      <tr><td>Round robin</td><td>Counter only</td><td>Identical servers, uniform requests</td><td>Uneven request costs</td></tr>
+      <tr><td>Weighted round robin</td><td>Counter plus weights</td><td>Mixed server sizes</td><td>Weights go stale as load changes</td></tr>
+      <tr><td>Least connections</td><td>Active connection counts</td><td>Long or variable requests, WebSockets</td><td>New server gets flooded right after joining</td></tr>
+      <tr><td>Least response time</td><td>Latency measurements</td><td>Heterogeneous or noisy environments</td><td>Measurement overhead, feedback loops</td></tr>
+      <tr><td>IP hash</td><td>None</td><td>Simple affinity without cookies</td><td>Massive reshuffle when servers change; many users behind one NAT IP</td></tr>
+      <tr><td>Power of two choices</td><td>Light</td><td>Large distributed fleets</td><td>Slightly less optimal than perfect global knowledge</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 6 STICKY -->
+<section class="topic" id="sticky-sessions">
+  <h2>Sticky sessions (session affinity)</h2>
+  <p class="sub">Keep sending the same customer to the same counter.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You described sticky load balancing as sending all requests to one single machine, used in online games, and later noted that if sticky load balancing is used, the system is stateful.</p>
+  </div>
+  <div class="callout fix"><strong>Correction to your notes</strong>
+    <p>Sticky load balancing does not send <em>all</em> requests to one machine. It sends all requests <em>from the same client (or session)</em> to the same machine. Different clients still spread across all servers. So C1 always goes to S1, C2 always to S2, and so on.</p>
+  </div>
+  <p>The LB typically sets a cookie (like <code>SERVERID=s1</code>) or hashes the client IP. It is useful when servers keep in memory state such as a game session, a WebSocket connection, or a legacy app's server side session.</p>
+  <h3>The trade offs</h3>
+  <ul>
+    <li><strong>Uneven load:</strong> a few heavy users can overload one server while others are idle.</li>
+    <li><strong>Failure hurts:</strong> if S1 dies, everyone stuck to it loses their session.</li>
+    <li><strong>Scaling is awkward:</strong> new servers only receive new sessions, so they warm up slowly.</li>
+  </ul>
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>Treat stickiness as a necessary evil. The preferred design is stateless servers with session data in Redis. Use stickiness only when the state is inherently tied to a machine, such as an open WebSocket or a game room.</p>
+  </div>
+</section>
+
+<!-- 7 HEALTH + SPOF -->
+<section class="topic" id="health-checks-ha">
+  <h2>Health checks, avoiding the LB SPOF, and global load balancing</h2>
+  <p class="sub">A load balancer that sends traffic to a dead server is worse than none.</p>
+
+  <h3>Health checks</h3>
+  <ul>
+    <li><strong>Passive:</strong> the LB notices real requests failing or timing out and ejects the server (often called outlier detection).</li>
+    <li><strong>Active:</strong> the LB pings an endpoint like <code>GET /health</code> every few seconds. After, say, 3 failures the server is marked unhealthy; after 2 successes it returns.</li>
+    <li><strong>Liveness vs readiness:</strong> "is the process alive?" versus "is it ready for traffic right now?" A server warming its cache is alive but not ready.</li>
+  </ul>
+  <div class="callout warn"><strong>Common mistake</strong>
+    <p>A health check that also checks the database. If the database blips, every server reports unhealthy at once and the LB removes the entire fleet. Keep health checks shallow, and handle dependency failures inside the app.</p>
+  </div>
+
+  <h3>Removing the LB as a single point of failure</h3>
+  <table>
+    <thead><tr><th>Technique</th><th>Idea</th></tr></thead>
+    <tbody>
+      <tr><td>Active passive pair with floating IP</td><td>Standby takes over the virtual IP via heartbeats (VRRP, keepalived).</td></tr>
+      <tr><td>DNS with multiple LB IPs</td><td>DNS returns several A records; clients spread across them. Failover speed depends on TTL.</td></tr>
+      <tr><td>Anycast</td><td>Many LBs around the world announce the same IP via BGP; the internet routes each user to the nearest one. Used by Cloudflare and Google.</td></tr>
+      <tr><td>Managed cloud LB</td><td>AWS ALB or GCP LB are already distributed and redundant internally.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Global server load balancing (GSLB)</h3>
+  <p>When you have data centres in Mumbai, Frankfurt and Virginia, you need to choose a region before you choose a server. GSLB does this, usually through smart DNS or anycast, using the user's location, region health and capacity. If Frankfurt goes down, its users get routed to the next closest healthy region.</p>
+  <div class="flow"><span class="box">User in Pune</span><span class="arrow">→</span><span class="box alt">Geo DNS / Anycast</span><span class="arrow">→</span><span class="box">Mumbai region LB</span><span class="arrow">→</span><span class="box">App servers</span></div>
+</section>
+
+<!-- 8 CONSISTENT HASHING -->
+<section class="topic" id="consistent-hashing">
+  <h2>Consistent hashing</h2>
+  <p class="sub">The single most reused trick in distributed systems interviews.</p>
+
+  <h3>The problem with mod N</h3>
+  <p>Say we have 4 cache servers and place keys with <code>hash(key) mod 4</code>. Life is good until we add a fifth server. Now it is <code>mod 5</code>, and roughly 80% of keys map to a different server. All those caches miss at once and the database gets hammered. Removing a crashed server has the same effect.</p>
+
+  <h3>The idea: put everything on a ring</h3>
+  <p>Imagine a clock face representing the whole hash space (say 0 to 2<sup>32</sup>). Hash each <strong>server</strong> onto a position on the ring. Hash each <strong>key</strong> onto the ring too. A key belongs to the first server you meet walking clockwise from it.</p>
+
+  <figure class="svg">
+    <svg viewBox="0 0 560 330" width="560" role="img" aria-label="Consistent hashing ring">
+      <circle cx="200" cy="165" r="120" style="fill:none;stroke:var(--line);stroke-width:6"/>
+      <g style="stroke:var(--paper);stroke-width:3">
+        <circle cx="200" cy="45" r="16" style="fill:var(--brand)"/>
+        <circle cx="320" cy="165" r="16" style="fill:var(--green)"/>
+        <circle cx="200" cy="285" r="16" style="fill:var(--amber)"/>
+        <circle cx="96" cy="105" r="16" style="fill:var(--red)" />
+      </g>
+      <g style="fill:#fff;font-size:12px;font-weight:700" text-anchor="middle"><text x="200" y="49">A</text><text x="320" y="169">B</text><text x="200" y="289">C</text><text x="96" y="109">D</text></g>
+      <g style="fill:var(--ink)">
+        <rect x="279" y="74" width="12" height="12" transform="rotate(45 285 80)"/>
+        <rect x="270" y="245" width="12" height="12" transform="rotate(45 276 251)"/>
+        <rect x="88" y="222" width="12" height="12" transform="rotate(45 94 228)"/>
+        <rect x="132" y="56" width="12" height="12" transform="rotate(45 138 62)"/>
+      </g>
+      <g style="fill:var(--ink);font-size:12px">
+        <text x="296" y="74">k1 → B</text><text x="284" y="268">k2 → C</text><text x="20" y="240">k3 → D</text><text x="118" y="44">k4 → A</text>
+      </g>
+      <path d="M200 25 A140 140 0 0 1 335 125" style="fill:none;stroke:var(--muted);stroke-width:1.5;stroke-dasharray:4 4"/>
+      <polygon points="333,117 338,130 327,126" style="fill:var(--muted)"/>
+      <text x="300" y="36" style="fill:var(--muted);font-size:11px">clockwise</text>
+      <g style="font-size:13px;fill:var(--ink)">
+        <text x="360" y="60" style="font-weight:700">Add server E between A and B</text>
+        <text x="360" y="82">Only keys between A and E</text>
+        <text x="360" y="100">move (from B to E).</text>
+        <text x="360" y="140" style="font-weight:700">Remove server C</text>
+        <text x="360" y="162">Only C's keys move,</text>
+        <text x="360" y="180">to the next server (D).</text>
+        <text x="360" y="220" style="font-weight:700">On average only K / N keys</text>
+        <text x="360" y="238">move, instead of almost all.</text>
+      </g>
+    </svg>
+    <figcaption>Servers (circles) and keys (diamonds) share one ring. Each key is owned by the next server clockwise.</figcaption>
+  </figure>
+
+  <h3>Virtual nodes</h3>
+  <p>With only a handful of servers, their random positions leave some with huge arcs and others with tiny ones, so load is uneven. Also, when a server dies, <em>all</em> its keys dump onto one neighbour. The fix: give each physical server many positions on the ring, say 100 to 200 <strong>virtual nodes</strong> (A#1, A#2, ... A#150). Load evens out statistically, a dying server's keys spread across many neighbours, and you can give a bigger machine more virtual nodes to act as a weight.</p>
+
+  <h3>Where it is used</h3>
+  <div class="keyterms"><span>Cassandra partitioning</span><span>Amazon DynamoDB</span><span>Riak</span><span>Memcached client libraries</span><span>CDN request routing</span><span>Discord</span><span>Load balancers like Maglev</span><span>Sharded caches</span></div>
+
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>Whenever you shard anything (caches, databases, chat servers, a URL crawler's frontier), say "I would use consistent hashing with virtual nodes so that adding or removing nodes only moves about 1/N of the keys." Then mention replication: store each key on the next 2 or 3 distinct servers clockwise as well.</p>
+  </div>
+</section>
+
+<!-- 9 CACHING BASICS -->
+<section class="topic" id="caching-basics">
+  <h2>Caching from first principles</h2>
+  <p class="sub">The fastest request is the one you never have to make.</p>
+
+  <p>You keep a glass of water on your desk instead of walking to the kitchen every time you are thirsty. That glass is a cache: a small, fast, nearby copy of something that is slower to fetch from its real source.</p>
+  <p>Remember the latency numbers from Phase 1: main memory reads take about 100 ns, while a network round trip or disk seek takes milliseconds. A cache keeps hot data in RAM so we answer in microseconds instead of milliseconds, and it protects the database from repeating the same work.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You wrote that caching avoids redundant reads, and in the web crawler you used Redis for fast read and to store hot or latest data. You split caching into in memory (cleaned after every restart, example memcached) and consistent or stable (remains even after restart, example Redis). Earlier you also noted L1 cache (around 0.5 ns, fast but limited) and L2 cache (around 7 ns, slower but larger) next to RAM.</p>
+  </div>
+
+  <h3>Caches live at every layer</h3>
+  <table>
+    <thead><tr><th>Layer</th><th>Example</th><th>What it stores</th></tr></thead>
+    <tbody>
+      <tr><td>CPU</td><td>L1, L2, L3 caches</td><td>Recently used memory lines</td></tr>
+      <tr><td>Client</td><td>Browser HTTP cache, mobile app storage</td><td>Images, CSS, JS, API responses honouring Cache Control</td></tr>
+      <tr><td>DNS</td><td>Browser, OS and resolver caches</td><td>Name to IP mappings, per TTL</td></tr>
+      <tr><td>Edge</td><td>CDN (Cloudflare, Akamai, CloudFront)</td><td>Static assets, videos, sometimes API responses</td></tr>
+      <tr><td>Reverse proxy</td><td>nginx, Varnish</td><td>Whole HTTP responses</td></tr>
+      <tr><td>Application</td><td>In process cache (a HashMap, Caffeine, Guava)</td><td>Config, hot objects; fastest but not shared between servers</td></tr>
+      <tr><td>Distributed cache</td><td>Redis, Memcached clusters</td><td>Sessions, user profiles, computed results, shared by all app servers</td></tr>
+      <tr><td>Database</td><td>Buffer pool, query cache, materialized views</td><td>Hot pages and precomputed results</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Key vocabulary</h3>
+  <ul>
+    <li><strong>Hit / miss:</strong> found in cache or not. <strong>Hit ratio</strong> = hits ÷ total lookups. A good cache runs at 90% or more.</li>
+    <li><strong>TTL:</strong> time to live, how long an entry is considered valid.</li>
+    <li><strong>Stale data:</strong> the cache has an old value while the source has changed. Every cache is a deliberate bet on how much staleness you can tolerate.</li>
+    <li><strong>Hot data:</strong> the small fraction of data that receives most of the reads. Caching works because access is skewed (the 80/20 rule).</li>
+  </ul>
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>Before adding a cache, say what you are caching, the read to write ratio, the acceptable staleness, and the expected hit ratio. "Read heavy, 100 to 1 reads to writes, a few seconds of staleness is fine" justifies a cache. A write heavy, strongly consistent bank ledger does not.</p>
+  </div>
+</section>
+
+<!-- 10 CACHING PATTERNS -->
+<section class="topic" id="caching-patterns">
+  <h2>Caching patterns: how reads and writes flow</h2>
+  <p class="sub">Five patterns, and you should be able to draw each one.</p>
+
+  <h3>Cache aside (lazy loading)</h3>
+  <p>The most common pattern. The <em>application</em> talks to both the cache and the database.</p>
+<pre class="diagram">READ:   app → cache.get(k)
+          hit?  → return it
+          miss? → db.read(k) → cache.set(k, v, ttl) → return
+WRITE:  app → db.write(k, v) → cache.delete(k)     (next read reloads it)</pre>
+  <p>Only requested data gets cached, and the cache can die without breaking anything. The cost: the first read after a miss is slow, and there is a small window for stale data.</p>
+
+  <figure class="svg">
+    <svg viewBox="0 0 560 190" width="560" role="img" aria-label="Cache aside flow">
+      <rect x="20" y="70" width="100" height="50" rx="10" style="fill:var(--brand-soft);stroke:var(--brand);stroke-width:2"/>
+      <text x="70" y="100" text-anchor="middle" style="fill:var(--brand-ink);font-weight:700;font-size:14px">App</text>
+      <rect x="260" y="10" width="120" height="50" rx="10" style="fill:var(--green-soft);stroke:var(--green);stroke-width:2"/>
+      <text x="320" y="40" text-anchor="middle" style="fill:var(--green);font-weight:700;font-size:14px">Cache (Redis)</text>
+      <rect x="260" y="130" width="120" height="50" rx="16" style="fill:var(--amber-soft);stroke:var(--amber);stroke-width:2"/>
+      <text x="320" y="160" text-anchor="middle" style="fill:var(--amber);font-weight:700;font-size:14px">Database</text>
+      <g style="stroke:var(--muted);stroke-width:1.8;fill:none">
+        <line x1="120" y1="82" x2="258" y2="38"/><line x1="120" y1="108" x2="258" y2="152"/><path d="M300 128 Q240 95 290 62"/>
+      </g>
+      <g style="fill:var(--ink);font-size:12px">
+        <text x="140" y="48">1 · get(k)</text><text x="140" y="148">2 · on miss, read DB</text><text x="205" y="98">3 · set(k)</text>
+      </g>
+      <g style="font-size:12px;fill:var(--muted)"><text x="400" y="40">fast path on hit</text><text x="400" y="160">source of truth</text></g>
+    </svg>
+    <figcaption>Cache aside: the app checks the cache, falls back to the DB, then populates the cache.</figcaption>
+  </figure>
+
+  <h3>Read through</h3>
+  <p>Same as cache aside, but the <em>cache library or service</em> loads from the database on a miss, so the app only ever talks to the cache. Cleaner code, but you need a cache that supports loaders.</p>
+
+  <h3>Write through</h3>
+  <p>Every write goes to the cache and the database synchronously before returning. The cache is always fresh, but writes are slower and you cache data that may never be read.</p>
+
+  <h3>Write back (write behind)</h3>
+  <p>Writes go to the cache only, and the cache flushes to the database later in batches. Extremely fast writes, great for counters like view counts or likes. The danger: if the cache node dies before flushing, those writes are lost.</p>
+
+  <h3>Write around</h3>
+  <p>Writes go straight to the database, skipping the cache. Data enters the cache only when read. Good when written data is rarely read back soon (logs, archives).</p>
+
+  <table>
+    <thead><tr><th>Pattern</th><th>Read latency</th><th>Write latency</th><th>Consistency</th><th>Data loss risk</th><th>Typical use</th></tr></thead>
+    <tbody>
+      <tr><td>Cache aside</td><td>Slow on miss</td><td>Normal (DB)</td><td>Small staleness window</td><td>None</td><td>General purpose default</td></tr>
+      <tr><td>Read through</td><td>Slow on miss</td><td>Normal</td><td>Same as cache aside</td><td>None</td><td>When cache provider supports loaders</td></tr>
+      <tr><td>Write through</td><td>Fast</td><td>Slower (two writes)</td><td>Strong between cache and DB</td><td>None</td><td>Read after write heavy data, profiles</td></tr>
+      <tr><td>Write back</td><td>Fast</td><td>Fastest</td><td>DB lags behind</td><td>Yes, if cache dies</td><td>Counters, analytics, high write bursts</td></tr>
+      <tr><td>Write around</td><td>Slow first read</td><td>Normal</td><td>Fresh from DB</td><td>None</td><td>Write once, read rarely data</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout warn"><strong>Common mistake</strong>
+    <p>On update, writing the new value into the cache instead of deleting it. Two concurrent updates can race and leave the cache holding the older value forever (until TTL). Deleting (invalidating) on write and letting the next read repopulate is safer. Always set a TTL as a safety net.</p>
+  </div>
+</section>
+
+<!-- 11 EVICTION -->
+<section class="topic" id="eviction-and-pitfalls">
+  <h2>Eviction, invalidation and cache failure modes</h2>
+  <p class="sub">Caches are small. Deciding what to throw out, and when, is where the craft is.</p>
+
+  <h3>Eviction policies</h3>
+  <table>
+    <thead><tr><th>Policy</th><th>Throws out</th><th>Good for</th></tr></thead>
+    <tbody>
+      <tr><td>LRU (least recently used)</td><td>The item untouched for the longest time</td><td>Most workloads: recent things tend to be reused</td></tr>
+      <tr><td>LFU (least frequently used)</td><td>The item with the fewest accesses</td><td>Stable popularity, like top products</td></tr>
+      <tr><td>FIFO</td><td>The oldest inserted item</td><td>Simple, rarely optimal</td></tr>
+      <tr><td>TTL based</td><td>Anything past its expiry</td><td>Bounding staleness; combined with the others</td></tr>
+      <tr><td>Random</td><td>A random item</td><td>Cheap approximation, surprisingly fine at scale</td></tr>
+    </tbody>
+  </table>
+
+  <h3>How to build an LRU cache (classic coding question)</h3>
+  <p>You need O(1) get and O(1) put. Combine a <strong>hash map</strong> (key to node) with a <strong>doubly linked list</strong> ordered by recency. On every access, move the node to the head. On insert when full, remove the tail.</p>
+<pre><code>class LRUCache:
+    def __init__(self, capacity):
+        self.cap = capacity
+        self.map = {}                 # key -> node
+        self.head, self.tail = Node(), Node()   # sentinels
+        self.head.next, self.tail.prev = self.tail, self.head
+
+    def get(self, key):
+        if key not in self.map: return None
+        node = self.map[key]
+        self._move_to_front(node)     # mark as most recently used
+        return node.value
+
+    def put(self, key, value):
+        if key in self.map:
+            node = self.map[key]; node.value = value
+            self._move_to_front(node); return
+        if len(self.map) == self.cap:
+            lru = self.tail.prev      # least recently used
+            self._unlink(lru); del self.map[lru.key]
+        node = Node(key, value)
+        self.map[key] = node
+        self._add_front(node)</code></pre>
+  <p>Redis does not track exact LRU (too expensive). It samples a few keys and evicts the oldest of the sample, an approximation that is almost as good.</p>
+
+  <h3>Invalidation strategies</h3>
+  <ul>
+    <li><strong>TTL expiry:</strong> simplest; accept staleness up to the TTL.</li>
+    <li><strong>Explicit delete on write:</strong> the app deletes the key after updating the DB.</li>
+    <li><strong>Event driven:</strong> the DB change stream (change data capture, e.g. Debezium into Kafka) triggers invalidations, so no service can forget.</li>
+    <li><strong>Versioned keys:</strong> include a version in the key (<code>user:42:v7</code>); bumping the version makes old entries unreachable.</li>
+  </ul>
+  <p>There is a famous joke: "There are only two hard things in computer science: cache invalidation and naming things." It is funny because it is true.</p>
+
+  <h3>Failure modes every interviewer loves</h3>
+  <div class="grid2">
+    <div class="card"><h4>Cache stampede (thundering herd)</h4><p>A hot key expires and 10,000 requests miss at the same moment, all hitting the DB. Fixes: a lock or "single flight" so only one request recomputes while others wait; serve stale while revalidating; add random jitter to TTLs; refresh hot keys early in the background.</p></div>
+    <div class="card"><h4>Hot key</h4><p>One key (a celebrity's profile, a viral post) gets so much traffic that its single cache shard melts. Fixes: replicate the key across shards with suffixes (<code>post:9#1..#10</code>) and read a random copy; add a small in process cache in front.</p></div>
+    <div class="card"><h4>Cache penetration</h4><p>Requests for keys that do not exist anywhere (often malicious) always miss and always hit the DB. Fixes: cache the "not found" result with a short TTL; use a Bloom filter to reject keys that definitely do not exist.</p></div>
+    <div class="card"><h4>Cache avalanche</h4><p>Many keys expire together, or the whole cache cluster restarts, and the DB is flooded. Fixes: jittered TTLs, replicated highly available cache, warming the cache before taking traffic, and circuit breakers or rate limits in front of the DB.</p></div>
+  </div>
+</section>
+
+<!-- 12 REDIS MEMCACHED -->
+<section class="topic" id="redis-vs-memcached">
+  <h2>Redis vs Memcached</h2>
+  <p class="sub">The two names you will drop in nearly every design.</p>
+
+  <div class="callout fix"><strong>Correction to your notes</strong>
+    <p>Your notes describe Redis as consistent or stable (survives restarts) and memcached as in memory. More precisely, <strong>both are in memory</strong> caches and serve reads from RAM. The difference is that Redis <em>optionally</em> persists to disk using RDB snapshots and an AOF (append only file), so it can reload data after a restart, while Memcached has no persistence at all. Even with persistence, treat Redis as a cache or a fast secondary store unless you configure it very carefully, since asynchronous persistence can still lose the last moments of writes. Also note that NoSQL key value stores such as Redis are used as caching solutions, as you wrote.</p>
+  </div>
+
+  <table>
+    <thead><tr><th></th><th>Redis</th><th>Memcached</th></tr></thead>
+    <tbody>
+      <tr><td>Data types</td><td>Strings, hashes, lists, sets, sorted sets, streams, bitmaps, HyperLogLog, geo indexes</td><td>Strings (blobs) only</td></tr>
+      <tr><td>Persistence</td><td>Optional (RDB snapshots, AOF)</td><td>None</td></tr>
+      <tr><td>Replication and HA</td><td>Built in replicas, Sentinel failover, Redis Cluster sharding</td><td>None built in; clients shard with consistent hashing</td></tr>
+      <tr><td>Threading</td><td>Mostly single threaded command execution (I/O threads optional), so each command is atomic</td><td>Multithreaded, scales well on many cores</td></tr>
+      <tr><td>Extras</td><td>Pub/sub, Lua scripts, transactions, TTL per key, atomic counters</td><td>Simple get, set, delete with TTL</td></tr>
+      <tr><td>Pick it for</td><td>Leaderboards (sorted sets), rate limiters, sessions, queues, geo search, distributed locks</td><td>Very simple, huge, multi core object caching</td></tr>
+    </tbody>
+  </table>
+  <div class="callout info"><strong>Real world</strong>
+    <p>Facebook famously ran one of the world's largest Memcached deployments in front of MySQL. Twitter, GitHub, Stack Overflow and Uber lean heavily on Redis. In your Uber notes, Redis held driver locations because it is fast and supports geo queries.</p>
+  </div>
+</section>
+
+<!-- 13 CDN -->
+<section class="topic" id="cdn">
+  <h2>Content delivery networks (CDN)</h2>
+  <p class="sub">Move the content to the users instead of the users to the content.</p>
+
+  <p>Light in fibre travels about 200,000 km per second. A round trip from Delhi to a server in Virginia is roughly 25,000 km, so at least ~125 ms before anything else happens, and real routes are slower. No amount of code optimisation fixes physics. A <strong>CDN</strong> is a network of servers placed in hundreds of cities (called <strong>edge locations</strong> or points of presence) that cache your content close to users.</p>
+
+  <figure class="svg">
+    <svg viewBox="0 0 580 220" width="580" role="img" aria-label="CDN edges and origin">
+      <rect x="230" y="85" width="120" height="50" rx="10" style="fill:var(--amber-soft);stroke:var(--amber);stroke-width:2"/>
+      <text x="290" y="108" text-anchor="middle" style="fill:var(--amber);font-weight:700;font-size:14px">Origin server</text>
+      <text x="290" y="125" text-anchor="middle" style="fill:var(--amber);font-size:11px">Virginia</text>
+      <g style="fill:var(--green-soft);stroke:var(--green);stroke-width:2">
+        <rect x="30" y="20" width="110" height="40" rx="8"/><rect x="30" y="160" width="110" height="40" rx="8"/>
+        <rect x="440" y="20" width="110" height="40" rx="8"/><rect x="440" y="160" width="110" height="40" rx="8"/>
+      </g>
+      <g style="fill:var(--green);font-size:13px;font-weight:700" text-anchor="middle">
+        <text x="85" y="45">Edge · Mumbai</text><text x="85" y="185">Edge · Singapore</text>
+        <text x="495" y="45">Edge · London</text><text x="495" y="185">Edge · São Paulo</text>
+      </g>
+      <g style="stroke:var(--muted);stroke-width:1.5;stroke-dasharray:5 4">
+        <line x1="140" y1="45" x2="230" y2="100"/><line x1="140" y1="175" x2="230" y2="122"/>
+        <line x1="440" y1="45" x2="350" y2="100"/><line x1="440" y1="175" x2="350" y2="122"/>
+      </g>
+      <text x="290" y="160" text-anchor="middle" style="fill:var(--muted);font-size:11px">only on cache miss</text>
+      <text x="290" y="72" text-anchor="middle" style="fill:var(--muted);font-size:11px">users hit the nearest edge</text>
+    </svg>
+    <figcaption>Most requests are answered by a nearby edge. Only misses travel to the origin.</figcaption>
+  </figure>
+
+  <h3>Pull vs push CDN</h3>
+  <table>
+    <thead><tr><th></th><th>Pull CDN</th><th>Push CDN</th></tr></thead>
+    <tbody>
+      <tr><td>How content arrives</td><td>Edge fetches from origin on the first request, then caches it</td><td>You upload content to the CDN ahead of time</td></tr>
+      <tr><td>First request</td><td>Slow (cache miss)</td><td>Fast</td></tr>
+      <tr><td>Effort</td><td>Low, mostly automatic</td><td>You manage uploads and expiry</td></tr>
+      <tr><td>Best for</td><td>Websites with lots of assets, unpredictable popularity</td><td>Large files with known demand: video libraries, game patches, software releases</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Important CDN concepts</h3>
+  <ul>
+    <li><strong>TTL and Cache Control headers:</strong> the origin tells the CDN how long to keep things (<code>Cache-Control: public, max-age=86400</code>).</li>
+    <li><strong>Cache keys:</strong> by default the URL. Be careful with query strings and headers: adding <code>?utm_source=...</code> can split one object into thousands of cache entries.</li>
+    <li><strong>Cache busting:</strong> put a content hash in filenames (<code>app.3f9a2c.js</code>) and cache them "forever". A new deploy produces a new filename, so no purge is needed.</li>
+    <li><strong>Purge / invalidation:</strong> explicitly evict an object from all edges when needed.</li>
+    <li><strong>Origin shield:</strong> a middle tier cache so that hundreds of edges missing at once do not all hit the origin.</li>
+    <li><strong>Static vs dynamic:</strong> images, CSS, JS and video segments are perfect. Personalised API responses are harder but CDNs still help by terminating TLS close to the user and keeping fast warm connections back to origin. Edge compute (Cloudflare Workers, Lambda@Edge) runs code at the edge.</li>
+    <li><strong>Security bonus:</strong> CDNs absorb DDoS attacks and often include a web application firewall.</li>
+  </ul>
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>In any design with media (Instagram, YouTube, Netflix), say: "Media files go to object storage like S3, served through a CDN; the database only stores the URL and metadata." Your WhatsApp notes said exactly this: video and audio live in distributed file storage, and only the link goes into the database.</p>
+  </div>
+</section>
+
+<!-- 14 RATE LIMITING -->
+<section class="topic" id="rate-limiting">
+  <h2>Rate limiting</h2>
+  <p class="sub">Polite bouncers for your API.</p>
+
+  <p>A nightclub only lets in a certain number of people per minute, no matter how long the queue outside is. A <strong>rate limiter</strong> caps how many requests a client (by user id, API key or IP) can make in a time window. It protects you against abuse and DDoS, prevents one noisy customer from starving others, controls cost (for example, paid third party APIs), and enforces pricing tiers. Rejected requests get <code>HTTP 429 Too Many Requests</code>, ideally with a <code>Retry-After</code> header.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>Your web crawler's non functional requirements included being "polite on websites", otherwise their performance will decrease. That is rate limiting from the client side: a good crawler limits how fast it hits each domain.</p>
+  </div>
+
+  <h3>The five classic algorithms</h3>
+
+  <h4>1 · Token bucket</h4>
+  <p>A bucket holds up to <em>B</em> tokens and is refilled at <em>r</em> tokens per second. Each request takes one token; no token, no entry. Allows short bursts (up to B) while enforcing an average rate r. Used by AWS and Stripe, and the most common interview answer.</p>
+  <figure class="svg">
+    <svg viewBox="0 0 520 170" width="520" role="img" aria-label="Token bucket">
+      <text x="120" y="20" text-anchor="middle" style="fill:var(--ink);font-size:12px">refill r tokens/sec</text>
+      <line x1="120" y1="26" x2="120" y2="52" style="stroke:var(--green);stroke-width:2"/>
+      <polygon points="114,48 120,58 126,48" style="fill:var(--green)"/>
+      <path d="M60 60 L70 150 L170 150 L180 60" style="fill:var(--green-soft);stroke:var(--green);stroke-width:2"/>
+      <g style="fill:var(--green)"><circle cx="95" cy="135" r="8"/><circle cx="118" cy="135" r="8"/><circle cx="141" cy="135" r="8"/><circle cx="106" cy="117" r="8"/><circle cx="129" cy="117" r="8"/></g>
+      <text x="120" y="168" text-anchor="middle" style="fill:var(--ink);font-size:12px">capacity B</text>
+      <rect x="300" y="40" width="80" height="34" rx="6" style="fill:var(--brand-soft);stroke:var(--brand)"/>
+      <text x="340" y="62" text-anchor="middle" style="fill:var(--brand-ink);font-size:12px">request</text>
+      <line x1="300" y1="57" x2="190" y2="110" style="stroke:var(--muted);stroke-width:1.5"/>
+      <g style="font-size:12px">
+        <text x="300" y="110" style="fill:var(--green)">token available → take 1, allow</text>
+        <text x="300" y="134" style="fill:var(--red)">bucket empty → 429 reject</text>
+      </g>
+    </svg>
+    <figcaption>Tokens drip in steadily; requests spend them. Saved up tokens permit bursts.</figcaption>
+  </figure>
+
+  <h4>2 · Leaky bucket</h4>
+  <p>Requests enter a fixed size queue and are processed ("leak out") at a constant rate. If the queue is full, new requests are dropped. Produces a perfectly smooth output, which is great for protecting a fragile downstream system, but bursts get delayed or dropped.</p>
+
+  <h4>3 · Fixed window counter</h4>
+  <p>Count requests per window, e.g. per minute: key <code>user42:12:05</code>, limit 100. Simple and memory cheap. Flaw: a user can send 100 at 12:05:59 and 100 more at 12:06:00, so 200 in two seconds at the boundary.</p>
+
+  <h4>4 · Sliding window log</h4>
+  <p>Store the timestamp of every request (e.g. in a Redis sorted set). On each request, drop timestamps older than the window and count the rest. Perfectly accurate, but memory grows with the number of requests.</p>
+
+  <h4>5 · Sliding window counter</h4>
+  <p>A clever blend: keep counts for the current and previous fixed windows and weight the previous one by how much of it still overlaps. If we are 30% into the current minute: <code>estimate = current + previous × 0.7</code>. Nearly as accurate as the log, nearly as cheap as fixed window. Cloudflare uses this approach.</p>
+
+  <table>
+    <thead><tr><th>Algorithm</th><th>Bursts</th><th>Memory</th><th>Accuracy</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>Token bucket</td><td>Allows up to B</td><td>Tiny (tokens + timestamp)</td><td>Good</td><td>Default choice for APIs</td></tr>
+      <tr><td>Leaky bucket</td><td>Smoothed out</td><td>Queue size</td><td>Good</td><td>Constant outflow, traffic shaping</td></tr>
+      <tr><td>Fixed window</td><td>Up to 2x at boundaries</td><td>Tiny</td><td>Weak at edges</td><td>Simplest</td></tr>
+      <tr><td>Sliding window log</td><td>None beyond limit</td><td>High (every timestamp)</td><td>Exact</td><td>Fine for low limits</td></tr>
+      <tr><td>Sliding window counter</td><td>Minimal</td><td>Tiny (two counters)</td><td>Very good approximation</td><td>Great at scale</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Where to put the rate limiter</h3>
+  <ul>
+    <li><strong>Client side:</strong> nice for politeness (your crawler) but never trust it for protection.</li>
+    <li><strong>At the edge / API gateway:</strong> the most common place. Rejects abuse before it costs you anything.</li>
+    <li><strong>As middleware in each service:</strong> fine grained, per endpoint limits.</li>
+    <li><strong>In front of fragile dependencies:</strong> protect a legacy database or a paid third party API.</li>
+  </ul>
+
+  <h3>Distributed rate limiting with Redis</h3>
+  <p>With 50 gateway instances, each one counting locally would let a user make 50 times their limit. So the counters live in a shared Redis. For a fixed window: <code>INCR user42:202612071205</code> then <code>EXPIRE</code> it after 60 seconds, and reject if the result exceeds the limit. For token bucket or sliding window, run the whole check and update as one <strong>Lua script</strong> in Redis so it is atomic and free of race conditions.</p>
+<pre><code>-- sliding window log in Redis (atomic via Lua)
+local key, now, window, limit = KEYS[1], tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
+redis.call('ZREMRANGEBYSCORE', key, 0, now - window)
+if redis.call('ZCARD', key) &lt; limit then
+  redis.call('ZADD', key, now, now)
+  redis.call('PEXPIRE', key, window)
+  return 1   -- allowed
+end
+return 0     -- rejected with 429</code></pre>
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>Mention the trade offs: a central Redis adds a network hop to every request, so very high scale systems keep approximate local counters and sync them periodically. Also decide what happens if Redis is down: usually "fail open" (allow traffic) for user experience, or "fail closed" for security critical endpoints like login.</p>
+  </div>
+</section>
+
+<!-- RECAP -->
+<section class="topic" id="recap">
+  <h2>Recap and practice questions</h2>
+  <p class="sub">Run through these until the answers come naturally.</p>
+  <div class="recap">
+    <ul>
+      <li>Load balancers make horizontal scaling real: distribute traffic, health check servers, enable zero downtime deploys.</li>
+      <li>Run LBs as active passive or active active pairs, with floating IPs, DNS or anycast, so the LB is not a single point of failure.</li>
+      <li>L4 balances by IP and port, fast and protocol agnostic; L7 understands HTTP and routes by path, header or cookie.</li>
+      <li>Algorithms: round robin, weighted round robin, least connections, least response time, IP hash, power of two choices.</li>
+      <li>Sticky sessions pin a <em>client</em> to a server; prefer stateless servers with external session storage.</li>
+      <li>Consistent hashing with virtual nodes moves only about 1/N of keys when nodes join or leave.</li>
+      <li>Cache aside is the default pattern; write through for freshness, write back for speed at the risk of loss, write around for rarely reread data.</li>
+      <li>LRU is hash map plus doubly linked list. Watch for stampedes, hot keys, penetration and avalanches.</li>
+      <li>Redis and Memcached are both in memory; Redis adds data structures, optional persistence and replication.</li>
+      <li>CDNs beat the speed of light problem; pull for general sites, push for large known content, hash filenames for cache busting.</li>
+      <li>Rate limit with token bucket or sliding window counters, usually at the gateway, backed by Redis for a distributed fleet.</li>
+    </ul>
+  </div>
+
+  <details class="qa"><summary>Your service has servers of different sizes and very uneven request durations. Which LB algorithm?</summary><div class="ans"><p>Weighted least connections (or least response time). Weights account for different capacities, and counting active connections automatically steers new requests away from servers bogged down by long requests. Plain round robin would overload the small servers and those stuck with slow requests. At large scale, power of two choices with weights is a cheap and effective approximation.</p></div></details>
+
+  <details class="qa"><summary>Why is hash(key) mod N a bad way to shard a cache, and what do you do instead?</summary><div class="ans"><p>When N changes because a node is added or fails, almost every key maps to a different node, causing a massive cache miss storm on the database. Consistent hashing places nodes and keys on a ring, so a key belongs to the next node clockwise; adding or removing a node only remaps the keys in its arc, roughly 1/N of them. Virtual nodes smooth the distribution and spread a failed node's load across many peers.</p></div></details>
+
+  <details class="qa"><summary>Explain cache aside vs write through vs write back with a use case for each.</summary><div class="ans"><p>Cache aside: the app reads the cache, falls back to the DB on miss and populates the cache, and deletes the key on writes. Great default, for example product pages. Write through: writes update cache and DB synchronously, keeping the cache fresh at the cost of write latency, for example user profiles that are read right after editing. Write back: writes go only to the cache and are flushed later, giving very fast writes but risking loss on cache failure, for example view or like counters.</p></div></details>
+
+  <details class="qa"><summary>A celebrity posts and millions request the same key. Your cache shard is melting. What do you do?</summary><div class="ans"><p>This is a hot key. Replicate the value across several shards under suffixed keys and have readers pick one at random, add a short lived local in process cache on each app server, and make sure a single flight lock prevents a stampede when the key expires (or refresh it proactively before expiry). The CDN can also cache the rendered post if it is public.</p></div></details>
+
+  <details class="qa"><summary>What is a cache stampede and how do you prevent it?</summary><div class="ans"><p>When a popular entry expires, many concurrent requests miss and all hit the database simultaneously to recompute the same value. Prevent it with request coalescing (only one request recomputes, others wait or receive the stale value), a distributed lock around recomputation, serving stale while revalidating in the background, early probabilistic refresh, and adding random jitter to TTLs so keys do not expire together.</p></div></details>
+
+  <details class="qa"><summary>Redis or Memcached for a gaming leaderboard?</summary><div class="ans"><p>Redis. Its sorted sets give O(log N) inserts and score updates and fast range queries for "top 100" or "my rank", which Memcached cannot do since it only stores opaque blobs. Redis also offers replication and optional persistence, so the leaderboard survives restarts if configured, with a durable database as the ultimate source of truth.</p></div></details>
+
+  <details class="qa"><summary>How does a CDN improve performance, and when is it not helpful?</summary><div class="ans"><p>It caches content at edge locations near users, cutting round trip latency, offloading the origin, and absorbing traffic spikes and DDoS attacks. It also terminates TLS close to users. It helps little for highly personalised or rapidly changing data that cannot be cached, for write requests, or for very low traffic content that rarely gets a cache hit (and with a pull CDN, each first request is a miss anyway).</p></div></details>
+
+  <details class="qa"><summary>Design a rate limiter that allows 100 requests per minute per user across 50 API gateway instances.</summary><div class="ans"><p>Place it in the API gateway. Use a shared Redis cluster keyed by user id. Implement a sliding window counter (or token bucket) as an atomic Lua script so check and increment happen together. Return 429 with Retry After and rate limit headers when exceeded. Set TTLs on keys so idle users cost nothing. Shard Redis by user id via consistent hashing for scale, decide a fail open or fail closed policy if Redis is unavailable, and optionally keep small local token buckets synced periodically to reduce Redis round trips.</p></div></details>
+
+  <details class="qa"><summary>Token bucket vs leaky bucket: what is the practical difference?</summary><div class="ans"><p>Token bucket controls the average rate but allows bursts up to the bucket size, which suits user facing APIs where short bursts are normal. Leaky bucket queues requests and releases them at a constant rate, smoothing traffic completely, which suits protecting a downstream system that cannot handle bursts. One enforces "on average", the other enforces "steadily".</p></div></details>
+
+  <details class="qa"><summary>How do you stop the load balancer itself from being a single point of failure?</summary><div class="ans"><p>Run at least two. In active passive mode the standby monitors the primary with heartbeats and takes over a floating virtual IP (VRRP). In active active mode, spread clients across multiple LBs using DNS records or anycast routing. Across regions, use global load balancing via geo DNS or anycast. Managed cloud load balancers already provide this redundancy internally.</p></div></details>
+
+  <details class="qa"><summary>What is the difference between L4 and L7 load balancing, and when would you use each?</summary><div class="ans"><p>L4 works on IP addresses and ports, forwarding TCP or UDP without inspecting content. It is very fast and works for any protocol, such as databases or game servers. L7 parses HTTP, so it can route by URL path, headers or cookies, terminate TLS, do canary releases and apply auth or caching. Large systems often use an L4 tier in front of a fleet of L7 proxies.</p></div></details>
+
+  <details class="qa"><summary>Attackers spam your API with random user ids that do not exist, and every request reaches the database. What is happening and how do you fix it?</summary><div class="ans"><p>This is cache penetration: nonexistent keys never get cached, so every request misses. Cache negative results ("not found") with a short TTL, put a Bloom filter of valid ids in front of the cache to reject impossible ids cheaply, validate input formats, and rate limit the offending clients.</p></div></details>
+</section>
+
+</main>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phase 3 · Architecture Styles and How Services Talk</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/viz.js"></script>
+</head>
+<body data-phase="3">
+<div class="layout">
+<nav class="toc"></nav>
+<main>
+
+<div class="hero">
+  <div class="kicker">Phase 3 of 9 · Intermediate</div>
+  <h1>Architecture Styles and How Services Talk</h1>
+  <p>You know why we distribute systems. Now let's decide how to slice an application into pieces, and how those pieces actually talk to each other over the wire, from a single TCP packet all the way up to WebSockets and API gateways.</p>
+  <div class="meta"><span>~55 min read</span><span>13 topics</span><span>Covers notes pages 12 to 15, 29 to 33</span></div>
+</div>
+
+<!-- 1 MONOLITH -->
+<section class="topic" id="monolith">
+  <h2>Monolithic architecture</h2>
+  <p class="sub">One codebase, one deployable, one big happy (sometimes crowded) house.</p>
+
+  <p>Picture a small family restaurant where the same person takes orders, cooks, washes dishes and handles the till. When the restaurant is tiny, this is wonderful: no handoffs, no miscommunication, everyone knows everything. That is a monolith.</p>
+  <p>Precisely: a <strong>monolithic architecture</strong> is one where the user interface logic, business logic and data access layer are built, tested and deployed together as a single unit. "Mono" literally means single. It usually talks to one database, and you ship the whole thing every time you change one line.</p>
+
+  <figure class="svg">
+    <svg viewBox="0 0 520 210" width="520" role="img" aria-label="Monolith diagram">
+      <rect x="20" y="20" width="300" height="170" rx="14" style="fill:var(--brand-soft);stroke:var(--brand);stroke-width:2"/>
+      <text x="170" y="44" text-anchor="middle" style="fill:var(--brand-ink);font-weight:700;font-size:15px">One deployable application</text>
+      <rect x="45" y="60" width="250" height="32" rx="6" style="fill:var(--paper);stroke:var(--line)"/>
+      <text x="170" y="81" text-anchor="middle" style="fill:var(--ink);font-size:13px">UI / presentation layer</text>
+      <rect x="45" y="100" width="250" height="32" rx="6" style="fill:var(--paper);stroke:var(--line)"/>
+      <text x="170" y="121" text-anchor="middle" style="fill:var(--ink);font-size:13px">Business logic (orders, users, payments...)</text>
+      <rect x="45" y="140" width="250" height="32" rx="6" style="fill:var(--paper);stroke:var(--line)"/>
+      <text x="170" y="161" text-anchor="middle" style="fill:var(--ink);font-size:13px">Data access layer</text>
+      <line x1="320" y1="105" x2="385" y2="105" style="stroke:var(--muted);stroke-width:2"/>
+      <polygon points="385,99 397,105 385,111" style="fill:var(--muted)"/>
+      <ellipse cx="450" cy="80" rx="45" ry="12" style="fill:var(--amber-soft);stroke:var(--amber);stroke-width:2"/>
+      <path d="M405 80 v55 a45 12 0 0 0 90 0 v-55" style="fill:var(--amber-soft);stroke:var(--amber);stroke-width:2"/>
+      <text x="450" y="118" text-anchor="middle" style="fill:var(--amber);font-size:13px;font-weight:700">Single DB</text>
+    </svg>
+    <figcaption>Everything lives in one process and ships together.</figcaption>
+  </figure>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Life inside a monolith","hint":"Pick a scenario","width":640,"height":340,
+ "zones":[{"x":160,"y":28,"w":290,"h":238,"label":"One process, one deployable","tone":"brand"}],
+ "nodes":[
+  {"id":"u","shape":"user","x":60,"y":140,"label":"Users"},
+  {"id":"ui","x":305,"y":80,"label":"UI layer","sub":"pages, JSON"},
+  {"id":"ord","x":235,"y":160,"label":"Orders","tone":"blue"},
+  {"id":"pay","x":375,"y":160,"label":"Payments","tone":"blue"},
+  {"id":"dal","x":305,"y":232,"label":"Data access","w":130},
+  {"id":"db","shape":"db","x":565,"y":160,"label":"Single DB","tone":"amber","w":96},
+  {"id":"m2","x":305,"y":306,"label":"Copy 2 of the whole app: UI, orders, payments, data access","w":420,"h":36,"hidden":true}
+ ],
+ "edges":[
+  {"from":"u","to":"ui"},{"from":"ui","to":"ord"},{"from":"ui","to":"pay"},
+  {"from":"ord","to":"dal"},{"from":"pay","to":"dal"},{"from":"dal","to":"db"},
+  {"from":"u","to":"m2","hidden":true},{"from":"m2","to":"db","hidden":true}
+ ],
+ "scenarios":[
+  {"label":"Normal request","steps":[
+    {"caption":"A user opens their cart. The request hits the single app process.","packets":[{"from":"u","to":"ui","label":"GET /cart"}]},
+    {"caption":"UI calls the orders module. This is a plain <b>function call</b> in the same memory, so it takes nanoseconds and cannot get lost on a network.","packets":[{"from":"ui","to":"ord","label":"call()"},{"from":"ord","to":"dal","label":"call()","delay":900}]},
+    {"caption":"One database, one connection pool, and a simple local transaction if we need one.","packets":[{"from":"dal","to":"db","label":"SQL"},{"from":"db","to":"dal","label":"rows","delay":1000}]},
+    {"caption":"The page goes back to the user. Simple, fast and cheap: this is why every startup begins here.","packets":[{"from":"ui","to":"u","label":"200 OK"}]}
+  ]},
+  {"label":"Payments needs 10x capacity","steps":[
+    {"caption":"A sale starts and only <b>payments</b> is overloaded. Orders and UI are mostly idle.","set":{"pay":{"badge":"hot","badgeTone":"red","hl":true}},"packets":[{"from":"u","to":"ui","count":4,"gap":200},{"from":"ui","to":"pay","count":4,"gap":200,"delay":800}]},
+    {"caption":"You cannot scale just payments. The only option is to run <b>another copy of the entire app</b>, including all the idle modules. That is the all or nothing scaling in your notes.","set":{"m2":{"hidden":false,"badge":"copy 2"}},"edgeSet":{"u>m2":{"hidden":false},"m2>db":{"hidden":false}},"packets":[{"from":"u","to":"m2","count":3,"gap":250}]},
+    {"caption":"Both copies still hammer the same single database, so the real bottleneck may simply move there.","packets":[{"from":"m2","to":"db","count":3,"gap":250},{"from":"dal","to":"db","count":3,"gap":250}],"then":{"db":{"badge":"busy","badgeTone":"amber"}}}
+  ]},
+  {"label":"A bug in payments","steps":[
+    {"caption":"A memory leak in the payments code slowly eats the process heap.","set":{"pay":{"badge":"leak","badgeTone":"red"}},"packets":[{"from":"u","to":"ui"},{"from":"ui","to":"pay","delay":900}]},
+    {"caption":"The process runs out of memory and dies. Because everything shares one process, <b>orders, UI and data access die with it</b>. A single point of failure.","set":{"pay":{"down":true},"ord":{"down":true},"ui":{"down":true},"dal":{"down":true}}},
+    {"caption":"Even browsing, which never touched payments, now fails for every user.","packets":[{"from":"u","to":"ui","label":"GET /","lost":true,"tone":"red"}]}
+  ]},
+  {"label":"Ship a one line fix","steps":[
+    {"caption":"You change one line in orders. You must rebuild, retest and redeploy the <b>whole</b> application.","set":{"ord":{"badge":"1 line","badgeTone":"amber","hl":true}}},
+    {"caption":"Every module gets a new version at once, even untouched ones. Long deploys and a bigger blast radius if anything goes wrong.","set":{"ui":{"badge":"v42"},"ord":{"badge":"v42","hl":false},"pay":{"badge":"v42"},"dal":{"badge":"v42"}}}
+  ]}
+ ]}
+</script></div>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You wrote that a monolith is a single big machine where frontend, backend and database deployment are placed together as a single codebase. You listed five advantages: it is easy and cost efficient when starting (every tech giant began as one, and it is a good choice when you do not know your future), it suits latency sensitive apps because there is no network hop, it is easy and cheap to secure since everything is in one place (intelligence agencies use it), integration testing is easier because boundaries are fixed, and developers are less confused so productivity is higher.</p>
+    <p>Then five challenges: scaling is all or nothing (no selective scaling, wasted resources), one repository makes it less flexible and slower to production with human conflicts, you are forced into a single tech stack, deployment time is high and leads to downtime, and the whole thing can be a single point of failure.</p>
+  </div>
+
+  <h3>Why the latency point matters</h3>
+  <p>Inside a monolith, the "orders" module calling the "inventory" module is just a function call, which takes nanoseconds. In a distributed design the same call becomes a network round trip of maybe a millisecond or more, plus serialization, plus the chance the network fails. That is why your notes say latency sensitive applications like a monolith. Latency is the round trip time: request goes out, gets processed, response comes back, and it is measured in ns, µs, ms or s.</p>
+
+  <div class="viz" data-viz="bars"><script type="application/json">
+{"title":"Same call, four distances","items":[
+  {"label":"Function call inside a monolith","value":5,"display":"about 5 ns","tone":"green"},
+  {"label":"Call to another service, same data centre","value":500000,"display":"about 0.5 ms","tone":"amber"},
+  {"label":"Same call with JSON encoding, TLS and a retry","value":3000000,"display":"about 3 ms","tone":"amber"},
+  {"label":"Call to a service in another region","value":80000000,"display":"about 80 ms","tone":"red"}
+ ],"log":true,
+ "caption":"Rough orders of magnitude. A network hop is roughly <b>100,000 times</b> slower than a function call. Flip to linear scale and the function call disappears entirely."}
+</script></div>
+
+  <h3>Monorepo is not the same as monolith</h3>
+  <p>Your notes make a sharp point here. A <strong>monorepo</strong> is about where code is stored: one repository holding many projects (Google famously does this). A <strong>monolith</strong> is about how code is deployed: one unit. A monolith almost always lives in one repo, but a monorepo can contain dozens of independently deployed microservices. So every monolith is basically monorepo shaped, but the reverse is not true.</p>
+
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>Do not trash the monolith. Senior interviewers love hearing "I would start with a well structured modular monolith and split out services only where scaling or team boundaries demand it." Shopify, Stack Overflow and Basecamp run huge businesses on monoliths.</p>
+  </div>
+  <div class="callout info"><strong>Real world</strong>
+    <p>The middle ground is the <strong>modular monolith</strong>: one deployable, but strictly separated internal modules with clear interfaces. It gives you most of the clarity of microservices with none of the network pain, and it makes a later split much easier.</p>
+  </div>
+</section>
+
+<!-- 2 SOA -->
+<section class="topic" id="soa">
+  <h2>Service oriented architecture (SOA)</h2>
+  <p class="sub">Split the house into rooms, each with a door and a doorbell.</p>
+
+  <p>Our restaurant grows. Now there is a cashier, a kitchen and a dishwashing team, and they pass slips of paper to each other. Each team can use its own tools and can be staffed up independently. That is the spirit of SOA.</p>
+  <p>In SOA the system is broken into <strong>services</strong>. Every interaction has two roles: a <strong>service requester</strong> that asks for something, and a <strong>service provider</strong> that does the work and replies. Because they only agree on the message format, each side can use any tech stack.</p>
+
+  <figure class="svg">
+    <svg viewBox="0 0 520 170" width="520" role="img" aria-label="Service requester and provider">
+      <rect x="30" y="60" width="150" height="56" rx="10" style="fill:var(--brand-soft);stroke:var(--brand);stroke-width:2"/>
+      <text x="105" y="84" text-anchor="middle" style="fill:var(--brand-ink);font-weight:700;font-size:14px">Service</text>
+      <text x="105" y="102" text-anchor="middle" style="fill:var(--brand-ink);font-weight:700;font-size:14px">Requester</text>
+      <rect x="340" y="60" width="150" height="56" rx="10" style="fill:var(--green-soft);stroke:var(--green);stroke-width:2"/>
+      <text x="415" y="84" text-anchor="middle" style="fill:var(--green);font-weight:700;font-size:14px">Service</text>
+      <text x="415" y="102" text-anchor="middle" style="fill:var(--green);font-weight:700;font-size:14px">Provider</text>
+      <path d="M110 58 Q260 -5 410 58" style="fill:none;stroke:var(--muted);stroke-width:2"/>
+      <polygon points="404,50 414,60 400,61" style="fill:var(--muted)"/>
+      <text x="260" y="28" text-anchor="middle" style="fill:var(--ink);font-size:13px">Request</text>
+      <path d="M410 118 Q260 180 110 118" style="fill:none;stroke:var(--muted);stroke-width:2"/>
+      <polygon points="116,126 106,116 120,115" style="fill:var(--muted)"/>
+      <text x="260" y="160" text-anchor="middle" style="fill:var(--ink);font-size:13px">Response (communication data)</text>
+    </svg>
+    <figcaption>Any tech stack can sit on either side, as long as both speak the same protocol.</figcaption>
+  </figure>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Classic SOA with an enterprise service bus","hint":"Pick a scenario","width":640,"height":300,
+ "nodes":[
+  {"id":"r1","x":90,"y":85,"label":"Checkout UI","sub":"requester · Java","w":130},
+  {"id":"r2","x":90,"y":215,"label":"Billing job","sub":"requester · .NET","w":130},
+  {"id":"esb","x":310,"y":150,"label":"Service Bus (ESB)","sub":"routes, transforms XML","tone":"amber","w":160},
+  {"id":"p1","x":530,"y":70,"label":"Customer service","sub":"provider · Python","tone":"green","w":150},
+  {"id":"p2","x":530,"y":230,"label":"Inventory service","sub":"provider · Java","tone":"green","w":150},
+  {"id":"db","shape":"db","x":530,"y":150,"label":"Shared DB","tone":"muted","w":96,"h":48}
+ ],
+ "edges":[
+  {"from":"r1","to":"esb"},{"from":"r2","to":"esb"},{"from":"esb","to":"p1"},{"from":"esb","to":"p2"},
+  {"from":"p1","to":"db","dashed":true},{"from":"p2","to":"db","dashed":true}
+ ],
+ "scenarios":[
+  {"label":"Request and response","steps":[
+    {"caption":"The <b>requester</b> (Checkout UI, written in Java) asks for customer details. It only knows the message format, not who serves it.","packets":[{"from":"r1","to":"esb","label":"request"}]},
+    {"caption":"The bus routes it and converts it to the XML the <b>provider</b> expects. The provider happens to be Python, and nobody cares.","packets":[{"from":"esb","to":"p1","label":"XML"},{"from":"p1","to":"db","label":"read","delay":1000}]},
+    {"caption":"The provider replies through the bus. Two stacks, one agreed protocol.","packets":[{"from":"p1","to":"esb","label":"response"},{"from":"esb","to":"r1","label":"response","delay":1000}]}
+  ]},
+  {"label":"Scale only inventory","steps":[
+    {"caption":"Stock checks spike during a sale. In SOA you can add instances of just the inventory service: <b>selective scaling</b>, unlike the monolith.","set":{"p2":{"badge":"x3 instances","hl":true}},"packets":[{"from":"r2","to":"esb","count":4,"gap":200},{"from":"esb","to":"p2","count":4,"gap":200,"delay":700}]},
+    {"caption":"But notice both services still share one database, so heavy inventory queries can slow the customer service too. Coupling hides in the data layer.","packets":[{"from":"p2","to":"db","count":4,"gap":200}],"then":{"db":{"badge":"contention","badgeTone":"red"}}}
+  ]},
+  {"label":"The bus goes down","steps":[
+    {"caption":"Everything flows through the ESB, and over the years more logic piles into it.","packets":[{"from":"r1","to":"esb","count":3,"gap":250},{"from":"r2","to":"esb","count":3,"gap":250}],"then":{"esb":{"badge":"overloaded","badgeTone":"red"}}},
+    {"caption":"When the central smart pipe fails, every requester is cut off even though all providers are healthy. This is why microservices preached <b>smart endpoints, dumb pipes</b>.","set":{"esb":{"down":true,"badge":""}},"packets":[{"from":"r1","to":"esb","lost":true,"tone":"red"},{"from":"r2","to":"esb","lost":true,"tone":"red"}]}
+  ]}
+ ]}
+</script></div>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>Classic SOA tries to make the system as granular as possible, with frontend, backend and database potentially on different tech stacks, talking over protocols like HTTP or socket.io. Advantages you listed: selective scaling, freedom to use multiple stacks, loose coupling so time to production is lower, a change in one component does not impact another, faster deployment, and no single point of failure because work is distributed. Challenges: latency goes up, security becomes complex and expensive, testing is harder, and developers get confused.</p>
+  </div>
+
+  <h3>The historical flavour of SOA</h3>
+  <p>In the 2000s, "SOA" in big enterprises often meant services glued together by an <strong>Enterprise Service Bus (ESB)</strong>, a central smart pipe that routed, transformed and orchestrated messages, frequently using SOAP and XML. Services were coarse grained (a whole "Customer Service") and often shared a database. The ESB itself became a bottleneck and a political chokepoint, which is a big reason microservices emerged with the slogan "smart endpoints, dumb pipes".</p>
+</section>
+
+<!-- 3 MICROSERVICES -->
+<section class="topic" id="microservices">
+  <h2>Microservices architecture</h2>
+  <p class="sub">SOA's stricter, more independent younger sibling.</p>
+
+  <p>Now imagine a food court instead of a restaurant. Each stall has its own kitchen, its own staff, its own fridge, and its own opening hours. If the pizza stall burns down, the noodle stall keeps serving. That is the microservices ideal.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You described microservices as a more granular and stricter version of SOA, where every application is independent with no level of dependency. Because resource sharing is not allowed it is more expensive, and a change in one component does not impact the others.</p>
+  </div>
+
+  <h3>The defining rules</h3>
+  <ul>
+    <li><strong>Single business capability</strong> per service (payments, catalogue, notifications), owned by one small team.</li>
+    <li><strong>Database per service.</strong> No other service reads your tables directly. They must go through your API or your events. This is the "no resource sharing" in your notes, and it is the rule people break most often.</li>
+    <li><strong>Independently deployable.</strong> You can ship the payments service ten times a day without touching search.</li>
+    <li><strong>Communicate over the network</strong> using lightweight protocols (REST, gRPC) or asynchronous messages (Kafka, RabbitMQ).</li>
+    <li><strong>Decentralised everything:</strong> each team chooses its stack, data model and release cadence.</li>
+  </ul>
+
+  <h3>The supporting cast you need in practice</h3>
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Gateway, discovery and a database per service","hint":"Pick a scenario","width":640,"height":340,
+ "nodes":[
+  {"id":"c","shape":"user","x":50,"y":160,"label":"Clients"},
+  {"id":"gw","x":185,"y":170,"label":"API Gateway","sub":"auth, routing, limits","w":130},
+  {"id":"reg","x":185,"y":55,"label":"Service registry","sub":"Consul, etcd, k8s DNS","tone":"muted","w":150},
+  {"id":"us","x":395,"y":50,"label":"Users svc","tone":"green"},
+  {"id":"os","x":395,"y":130,"label":"Orders svc","tone":"green"},
+  {"id":"ps","x":395,"y":210,"label":"Payments svc","tone":"green"},
+  {"id":"os2","x":395,"y":290,"label":"Orders svc 2","tone":"green","hidden":true},
+  {"id":"udb","shape":"db","x":570,"y":50,"label":"Postgres","tone":"amber","w":100,"h":48},
+  {"id":"odb","shape":"db","x":570,"y":170,"label":"Cassandra","tone":"amber","w":100,"h":48},
+  {"id":"pdb","shape":"db","x":570,"y":270,"label":"MySQL","tone":"amber","w":100,"h":48}
+ ],
+ "edges":[
+  {"from":"c","to":"gw"},{"from":"gw","to":"reg","dashed":true,"both":true,"label":"lookup"},
+  {"from":"gw","to":"us"},{"from":"gw","to":"os"},{"from":"gw","to":"ps"},{"from":"gw","to":"os2","hidden":true},
+  {"from":"us","to":"udb"},{"from":"os","to":"odb"},{"from":"ps","to":"pdb"},{"from":"os2","to":"odb","hidden":true}
+ ],
+ "scenarios":[
+  {"label":"Normal request","steps":[
+    {"caption":"The client hits the single front door. The gateway checks the token and rate limit once, at the edge.","packets":[{"from":"c","to":"gw","label":"GET /orders"}]},
+    {"caption":"Instances come and go, so the gateway asks the <b>service registry</b> where a healthy orders instance lives right now.","seq":true,"packets":[{"from":"gw","to":"reg","label":"orders?"},{"from":"reg","to":"gw","label":"10.0.3.7"}]},
+    {"caption":"Orders reads <b>its own</b> database. No other service is allowed to touch those tables.","seq":true,"packets":[{"from":"gw","to":"os","label":"GET"},{"from":"os","to":"odb","label":"query"},{"from":"odb","to":"os","label":"rows"}]},
+    {"caption":"The response flows back through the gateway to the client.","seq":true,"packets":[{"from":"os","to":"gw","label":"200"},{"from":"gw","to":"c","label":"200"}]}
+  ]},
+  {"label":"Payments crashes","steps":[
+    {"caption":"A bad deploy takes the payments service down.","set":{"ps":{"down":true}}},
+    {"caption":"Checkout fails fast with a clear error (ideally a circuit breaker returns it instantly) ...","seq":true,"packets":[{"from":"c","to":"gw","label":"pay"},{"from":"gw","to":"ps","label":"pay","lost":true,"tone":"red"},{"from":"gw","to":"c","label":"503","tone":"red"}]},
+    {"caption":"... but browsing and order history keep working. <b>Failure isolation</b> is the big win over a monolith.","packets":[{"from":"c","to":"gw","label":"orders"},{"from":"gw","to":"os","label":"orders","delay":1000},{"from":"gw","to":"us","label":"profile","delay":1000}]}
+  ]},
+  {"label":"Scale only orders","steps":[
+    {"caption":"Orders traffic triples. Only that service is struggling.","set":{"os":{"badge":"CPU 95%","badgeTone":"red"}},"packets":[{"from":"c","to":"gw","count":4,"gap":200},{"from":"gw","to":"os","count":4,"gap":200,"delay":700}]},
+    {"caption":"The autoscaler starts a second orders instance, which <b>registers itself</b> with the registry. No config files or hardcoded IPs change.","set":{"os2":{"hidden":false,"badge":"new"}},"edgeSet":{"gw>os2":{"hidden":false},"os2>odb":{"hidden":false}},"packets":[{"from":"os2","to":"reg","label":"register","tone":"green"}]},
+    {"caption":"The gateway now spreads orders traffic over both instances, and users and payments were never touched.","set":{"os":{"badge":"CPU 50%","badgeTone":"green"}},"packets":[{"from":"gw","to":"os","count":3,"gap":300},{"from":"gw","to":"os2","count":3,"gap":300,"delay":150}]}
+  ]}
+ ]}
+</script></div>
+
+  <div class="grid2">
+    <div class="card"><h4>API gateway</h4><p>The front door. Routes <code>/orders/*</code> to the orders service, terminates TLS, checks auth tokens, applies rate limits, and can aggregate several calls into one response for mobile clients.</p></div>
+    <div class="card"><h4>Service discovery</h4><p>Instances come and go with autoscaling, so hardcoded IPs are useless. A registry (Consul, Eureka, etcd, Kubernetes DNS) tracks healthy instances and their addresses.</p></div>
+    <div class="card"><h4>Service mesh</h4><p>A sidecar proxy (Envoy, via Istio or Linkerd) next to every service handles retries, timeouts, mutual TLS and metrics, so application code does not have to.</p></div>
+    <div class="card"><h4>Observability</h4><p>One user click may touch 15 services. You need distributed tracing (OpenTelemetry, Jaeger), centralised logs and metrics, or debugging becomes impossible.</p></div>
+  </div>
+
+  <h3>When NOT to use microservices</h3>
+  <p>Be honest about the cost. You trade in process function calls for network calls that can be slow or fail. You lose easy database transactions across services and must use sagas (Phase 7). You need mature CI/CD, monitoring and on call culture. For a team of five building an MVP, microservices are usually a self inflicted wound. A good rule of thumb: split by team boundaries and by genuinely different scaling needs, not by nouns in your domain.</p>
+
+  <h3>Migrating: the strangler fig pattern</h3>
+  <p>A strangler fig is a vine that slowly grows around a tree until it replaces it. To move off a monolith, you put a proxy or gateway in front of it, then carve out one capability at a time (say, notifications) into a new service and route just those requests to it. The monolith shrinks gradually, and at no point do you do a risky big bang rewrite.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Strangler fig migration, one slice at a time","width":680,"height":320,"hold":2200,
+ "nodes":[
+  {"id":"c","shape":"user","x":60,"y":150,"label":"Users"},
+  {"id":"px","x":215,"y":150,"label":"Routing proxy","sub":"gateway or nginx","tone":"blue","w":130,"hidden":true},
+  {"id":"m","x":450,"y":80,"label":"Legacy monolith","sub":"orders, users, notifications","w":220,"h":60},
+  {"id":"n","x":330,"y":250,"label":"Notifications svc","tone":"green","w":140,"hidden":true},
+  {"id":"u","x":485,"y":250,"label":"Users svc","tone":"green","w":120,"hidden":true},
+  {"id":"o","x":615,"y":250,"label":"Orders svc","tone":"green","w":100,"hidden":true}
+ ],
+ "edges":[
+  {"from":"c","to":"m","curve":-30},
+  {"from":"c","to":"px","hidden":true},{"from":"px","to":"m","hidden":true},
+  {"from":"px","to":"n","hidden":true},{"from":"px","to":"u","hidden":true},{"from":"px","to":"o","hidden":true}
+ ],
+ "steps":[
+  {"caption":"Day 0: every request goes straight to the monolith.","packets":[{"from":"c","to":"m","label":"/orders"},{"from":"c","to":"m","label":"/notify","delay":500}]},
+  {"caption":"Step 1: put a <b>routing proxy</b> in front. It forwards everything to the monolith, so users notice nothing, but now we control the traffic.","set":{"px":{"hidden":false,"hl":true}},"edgeSet":{"c>m":{"hidden":true},"c>px":{"hidden":false},"px>m":{"hidden":false}},"packets":[{"from":"c","to":"px","label":"all"},{"from":"px","to":"m","label":"all","delay":1000}]},
+  {"caption":"Step 2: build <b>notifications</b> as a new service. Change one proxy rule so <code>/notify</code> goes there. The monolith's copy simply stops being called.","set":{"px":{"hl":false},"n":{"hidden":false,"badge":"new"},"m":{"sub":"orders, users"}},"edgeSet":{"px>n":{"hidden":false}},"packets":[{"from":"c","to":"px","label":"/notify"},{"from":"px","to":"n","label":"/notify","delay":1000}]},
+  {"caption":"Step 3: carve out <b>users</b> the same way. If something breaks, flip the rule back: rollback is one line of config.","set":{"n":{"badge":""},"u":{"hidden":false,"badge":"new"},"m":{"sub":"orders only"}},"edgeSet":{"px>u":{"hidden":false}},"packets":[{"from":"c","to":"px","label":"/users"},{"from":"px","to":"u","label":"/users","delay":1000}]},
+  {"caption":"Step 4: the last slice, <b>orders</b>, moves out. The monolith receives no traffic and can be switched off. The vine has replaced the tree, with no big bang rewrite.","set":{"u":{"badge":""},"o":{"hidden":false,"badge":"new"},"m":{"sub":"retired","dim":true,"tone":"muted"}},"edgeSet":{"px>o":{"hidden":false},"px>m":{"hidden":true}},"packets":[{"from":"c","to":"px","label":"/orders"},{"from":"px","to":"o","label":"/orders","delay":1000}]}
+ ]}
+</script></div>
+
+  <div class="callout warn"><strong>Common mistake</strong>
+    <p>The "distributed monolith": services that are deployed separately but share a database or must be released together. You get all the pain of distribution with none of the independence. If changing one service forces changes in three others, your boundaries are wrong.</p>
+  </div>
+</section>
+
+<!-- 4 COMPARE -->
+<section class="topic" id="compare-architectures">
+  <h2>Monolith vs SOA vs microservices at a glance</h2>
+  <p class="sub">The table you want in your head when an interviewer asks "which would you choose?"</p>
+  <table>
+    <thead><tr><th>Aspect</th><th>Monolith</th><th>SOA</th><th>Microservices</th></tr></thead>
+    <tbody>
+      <tr><td>Deployable units</td><td>One</td><td>Several coarse services</td><td>Many small services</td></tr>
+      <tr><td>Data</td><td>One shared DB</td><td>Often shared DB</td><td>Database per service</td></tr>
+      <tr><td>Communication</td><td>Function calls</td><td>ESB, SOAP, HTTP</td><td>REST, gRPC, events</td></tr>
+      <tr><td>Scaling</td><td>Whole app only</td><td>Per service</td><td>Fine grained per service</td></tr>
+      <tr><td>Tech stack</td><td>One</td><td>Mixed</td><td>Fully polyglot</td></tr>
+      <tr><td>Latency</td><td>Lowest</td><td>Higher</td><td>Highest (many hops)</td></tr>
+      <tr><td>Failure isolation</td><td>Poor (SPOF)</td><td>Better</td><td>Best, if designed with timeouts and circuit breakers</td></tr>
+      <tr><td>Operational cost</td><td>Low</td><td>Medium</td><td>High</td></tr>
+      <tr><td>Best for</td><td>Startups, small teams, unclear domain</td><td>Large enterprises integrating legacy systems</td><td>Large orgs, many teams, varied scaling needs</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Monolith","text":"Same two events in each style: search traffic jumps 10x, and a bug crashes payments. Watch what each architecture can and cannot contain.","viz":"flow","opts":{"title":"Monolith under stress","hint":"Pick a scenario","width":640,"height":280,
+  "nodes":[
+   {"id":"c","shape":"user","x":60,"y":135,"label":"Users"},
+   {"id":"app","x":300,"y":90,"label":"Monolith","sub":"search · cart · payments","w":240,"h":64},
+   {"id":"app2","x":300,"y":205,"label":"Monolith copy","sub":"search · cart · payments","w":240,"h":64,"hidden":true},
+   {"id":"db","shape":"db","x":555,"y":145,"label":"One DB","tone":"amber","w":96}
+  ],
+  "edges":[{"from":"c","to":"app"},{"from":"app","to":"db"},{"from":"c","to":"app2","hidden":true},{"from":"app2","to":"db","hidden":true}],
+  "scenarios":[
+   {"label":"Search traffic x10","steps":[
+     {"caption":"Search is suddenly 10x busier, but it is welded to cart and payments.","set":{"app":{"badge":"search hot","badgeTone":"red"}},"packets":[{"from":"c","to":"app","count":5,"gap":180}]},
+     {"caption":"The only lever is to copy the <b>entire</b> app. You pay memory and CPU for cart and payments copies nobody needed.","set":{"app2":{"hidden":false,"badge":"full copy"}},"edgeSet":{"c>app2":{"hidden":false},"app2>db":{"hidden":false}},"packets":[{"from":"c","to":"app2","count":4,"gap":200}]}
+   ]},
+   {"label":"Payments bug","steps":[
+     {"caption":"Payments throws an unhandled crash.","set":{"app":{"badge":"payments bug","badgeTone":"red"}}},
+     {"caption":"One process means one fate: search and cart go down too. <b>Poor failure isolation.</b>","set":{"app":{"down":true,"badge":""}},"packets":[{"from":"c","to":"app","label":"search","lost":true,"tone":"red"}]}
+   ]}
+  ]}},
+ {"label":"SOA","viz":"flow","opts":{"title":"SOA under stress","hint":"Pick a scenario","width":640,"height":280,
+  "nodes":[
+   {"id":"c","shape":"user","x":60,"y":140,"label":"Users"},
+   {"id":"esb","x":200,"y":140,"label":"ESB","sub":"central bus","tone":"amber","w":100},
+   {"id":"se","x":385,"y":55,"label":"Search svc","tone":"green"},
+   {"id":"ca","x":385,"y":140,"label":"Cart svc","tone":"green"},
+   {"id":"pa","x":385,"y":225,"label":"Payments svc","tone":"green"},
+   {"id":"db","shape":"db","x":565,"y":140,"label":"Shared DB","tone":"amber","w":96}
+  ],
+  "edges":[{"from":"c","to":"esb"},{"from":"esb","to":"se"},{"from":"esb","to":"ca"},{"from":"esb","to":"pa"},{"from":"se","to":"db"},{"from":"ca","to":"db"},{"from":"pa","to":"db"}],
+  "scenarios":[
+   {"label":"Search traffic x10","steps":[
+     {"caption":"We can add instances of just the search service. Better than the monolith.","set":{"se":{"badge":"x3"}},"packets":[{"from":"c","to":"esb","count":4,"gap":200},{"from":"esb","to":"se","count":4,"gap":200,"delay":700}]},
+     {"caption":"But every search still flows through the one bus and hits the <b>shared database</b>, so cart and payments feel the load too.","packets":[{"from":"se","to":"db","count":4,"gap":200}],"then":{"db":{"badge":"hot","badgeTone":"red"},"esb":{"badge":"busy","badgeTone":"red"}}}
+   ]},
+   {"label":"Payments bug","steps":[
+     {"caption":"Payments crashes. It is a separate process, so search and cart keep running.","set":{"pa":{"down":true}},"packets":[{"from":"esb","to":"se","label":"ok"},{"from":"esb","to":"ca","label":"ok"}]},
+     {"caption":"Better isolation, though a runaway query from one service against the shared DB could still hurt the others.","packets":[{"from":"esb","to":"pa","lost":true,"tone":"red"}]}
+   ]}
+  ]}},
+ {"label":"Microservices","viz":"flow","opts":{"title":"Microservices under stress","hint":"Pick a scenario","width":640,"height":280,
+  "nodes":[
+   {"id":"c","shape":"user","x":60,"y":140,"label":"Users"},
+   {"id":"gw","x":200,"y":140,"label":"Gateway","tone":"blue","w":100},
+   {"id":"se","x":380,"y":55,"label":"Search svc","tone":"green"},
+   {"id":"ca","x":380,"y":140,"label":"Cart svc","tone":"green"},
+   {"id":"pa","x":380,"y":225,"label":"Payments svc","tone":"green"},
+   {"id":"d1","shape":"db","x":565,"y":55,"label":"Elastic","tone":"amber","w":90,"h":44},
+   {"id":"d2","shape":"db","x":565,"y":140,"label":"Redis","tone":"amber","w":90,"h":44},
+   {"id":"d3","shape":"db","x":565,"y":225,"label":"Postgres","tone":"amber","w":90,"h":44}
+  ],
+  "edges":[{"from":"c","to":"gw"},{"from":"gw","to":"se"},{"from":"gw","to":"ca"},{"from":"gw","to":"pa"},{"from":"se","to":"d1"},{"from":"ca","to":"d2"},{"from":"pa","to":"d3"}],
+  "scenarios":[
+   {"label":"Search traffic x10","steps":[
+     {"caption":"Search scales on its own: more pods, and its own search index sized for the load.","set":{"se":{"badge":"x10 pods"}},"packets":[{"from":"c","to":"gw","count":5,"gap":180},{"from":"gw","to":"se","count":5,"gap":180,"delay":700}]},
+     {"caption":"Cart and payments use different data stores, so they do not even notice. <b>Fine grained scaling.</b>","packets":[{"from":"se","to":"d1","count":4,"gap":200},{"from":"gw","to":"ca","label":"cart"}]}
+   ]},
+   {"label":"Payments bug","steps":[
+     {"caption":"Payments crashes. Its blast radius is just payments.","set":{"pa":{"down":true}},"packets":[{"from":"gw","to":"pa","lost":true,"tone":"red"}]},
+     {"caption":"Search and cart keep serving, as long as callers use timeouts and circuit breakers instead of waiting forever.","packets":[{"from":"gw","to":"se","label":"ok"},{"from":"gw","to":"ca","label":"ok"}]}
+   ]}
+  ]}}
+]}
+</script></div>
+</section>
+
+<!-- 5 CLIENT SERVER -->
+<section class="topic" id="client-server">
+  <h2>Client server and the request response cycle</h2>
+  <p class="sub">Someone asks, someone answers. Almost everything on the internet reduces to this.</p>
+
+  <p>A <strong>client</strong> is anything that asks for data: your browser, a mobile app, or even another backend service. A <strong>server</strong> is a process that never stops running, listens on a <strong>port</strong> (like 80 for HTTP, 443 for HTTPS, 5432 for Postgres), knows how to execute work, and sends back a response.</p>
+
+  <div class="flow"><span class="box">Client app</span><span class="arrow">→ request →</span><span class="box alt">Server process :443</span><span class="arrow">→ response →</span><span class="box">Client app</span></div>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"The request response cycle","hint":"Pick a scenario","width":640,"height":260,
+ "nodes":[
+  {"id":"c","shape":"user","x":70,"y":110,"label":"Browser","sub":"client"},
+  {"id":"s","x":300,"y":120,"label":"Server process","sub":"Express, listening on :443","w":180},
+  {"id":"db","shape":"db","x":540,"y":120,"label":"Postgres","sub":":5432","tone":"amber","w":100,"h":60}
+ ],
+ "edges":[{"from":"c","to":"s","label":"request"},{"from":"s","to":"c","curve":40,"label":"response"},{"from":"s","to":"db"}],
+ "scenarios":[
+  {"label":"One full cycle","steps":[
+    {"caption":"The client opens a connection to the server's IP on <b>port 443</b> and sends a request: method, path, headers.","packets":[{"from":"c","to":"s","label":"GET /me"}]},
+    {"caption":"The server process has been running all along, waiting. It parses the request and runs your handler code.","set":{"s":{"hl":true,"badge":"handler runs"}}},
+    {"caption":"It sends back a status code, headers and a body. The cycle is complete, and the server goes back to listening.","set":{"s":{"hl":false,"badge":""}},"packets":[{"from":"s","to":"c","label":"200 JSON"}]}
+  ]},
+  {"label":"Server is also a client","steps":[
+    {"caption":"Multi tier: the browser is the client of our API server ...","packets":[{"from":"c","to":"s","label":"GET /orders"}]},
+    {"caption":"... and our API server is itself a <b>client</b> of the database server listening on port 5432.","set":{"s":{"badge":"acting as client"}},"seq":true,"packets":[{"from":"s","to":"db","label":"SELECT"},{"from":"db","to":"s","label":"rows"}]},
+    {"caption":"Only then can it answer the original request. Client and server are roles in a conversation, not types of machine.","set":{"s":{"badge":""}},"packets":[{"from":"s","to":"c","label":"200"}]}
+  ]},
+  {"label":"Nobody is listening","steps":[
+    {"caption":"The server process crashed, so no program is bound to port 443 any more.","set":{"s":{"down":true,"sub":"process stopped"}}},
+    {"caption":"The machine is up, but the request has nowhere to go: the client sees <b>connection refused</b>. A server is a process, not a box.","packets":[{"from":"c","to":"s","label":"GET /me","lost":true,"tone":"red"}]}
+  ]}
+ ]}
+</script></div>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You wrote that the server is a never stopping process with a port number that knows how to execute a process and respond, and listed server frameworks: Node.js with Express, Python with Flask, Java with Tomcat. The full loop is the request response cycle.</p>
+  </div>
+  <div class="callout fix"><strong>Correction to your notes</strong>
+    <p>Your notes paired nginx with Python. Nginx is not Python specific: it is a general purpose web server and reverse proxy written in C, used in front of apps of every language. For Python the usual pairing is Flask or Django running on an application server like Gunicorn or uWSGI, with nginx sitting in front for TLS, static files and load balancing.</p>
+  </div>
+
+  <table>
+    <thead><tr><th>Language</th><th>Framework</th><th>Typical app server</th></tr></thead>
+    <tbody>
+      <tr><td>JavaScript / Node.js</td><td>Express, NestJS, Fastify</td><td>Node runtime itself</td></tr>
+      <tr><td>Python</td><td>Flask, Django, FastAPI</td><td>Gunicorn, uWSGI, Uvicorn</td></tr>
+      <tr><td>Java</td><td>Spring Boot, Jakarta EE</td><td>Tomcat, Jetty, Netty</td></tr>
+      <tr><td>Go</td><td>net/http, Gin</td><td>Built in</td></tr>
+      <tr><td>Any</td><td>Sits in front of all of these</td><td>nginx, HAProxy, Envoy (reverse proxies)</td></tr>
+    </tbody>
+  </table>
+
+  <p>Two other models exist and are worth knowing by name. In <strong>peer to peer</strong> systems (BitTorrent, early Skype) every node is both client and server. In <strong>multi tier</strong> designs, the server itself is a client of other servers: your API server is a client of the database.</p>
+</section>
+
+<!-- 6 URL TO PAGE -->
+<section class="topic" id="url-to-page">
+  <h2>What happens when you type a URL</h2>
+  <p class="sub">The single most famous warm up question. Let's walk it slowly.</p>
+
+  <p>You type <code>www.facebook.com</code> and hit enter. Computers do not route by names, they route by <strong>IP addresses</strong> (like <code>157.240.22.35</code>). So the first job is translating the name into an address. That is <strong>DNS</strong>, the internet's phone book.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"DNS resolution, cold and warm","hint":"Pick a scenario","width":640,"height":300,
+ "nodes":[
+  {"id":"br","x":80,"y":150,"label":"Your browser","sub":"plus OS cache","w":120},
+  {"id":"res","x":280,"y":150,"label":"Recursive resolver","sub":"ISP, 8.8.8.8, 1.1.1.1","tone":"green","w":150},
+  {"id":"root","x":530,"y":50,"label":"Root server","sub":"knows the TLDs","tone":"amber","w":150},
+  {"id":"tld","x":530,"y":150,"label":"TLD server","sub":"knows .com names","tone":"amber","w":150},
+  {"id":"auth","x":530,"y":250,"label":"Authoritative","sub":"facebook's name servers","tone":"amber","w":150}
+ ],
+ "edges":[{"from":"br","to":"res","both":true},{"from":"res","to":"root","both":true},{"from":"res","to":"tld","both":true},{"from":"res","to":"auth","both":true}],
+ "scenarios":[
+  {"label":"Cold cache, full walk","steps":[
+    {"caption":"Nothing is cached. The browser asks the <b>recursive resolver</b>, which will do all the legwork.","packets":[{"from":"br","to":"res","label":"fb.com?"}]},
+    {"caption":"The resolver asks a <b>root server</b>. Root does not know facebook, but it knows who runs <b>.com</b>.","seq":true,"packets":[{"from":"res","to":"root","label":"fb.com?"},{"from":"root","to":"res","label":"ask .com"}]},
+    {"caption":"The <b>.com TLD server</b> replies with facebook's name servers (an NS referral).","seq":true,"packets":[{"from":"res","to":"tld","label":"fb.com?"},{"from":"tld","to":"res","label":"ask ns1.fb"}]},
+    {"caption":"The <b>authoritative</b> server finally returns the A record: 157.240.22.35, valid for its TTL.","seq":true,"packets":[{"from":"res","to":"auth","label":"fb.com?"},{"from":"auth","to":"res","label":"A record"}],"then":{"res":{"badge":"cached, TTL 300s"}}},
+    {"caption":"The resolver hands back the IP, and the browser caches it too. Four network round trips, often 50 to 200 ms in total.","packets":[{"from":"res","to":"br","label":"157.240..."}],"then":{"br":{"badge":"cached"}}}
+  ]},
+  {"label":"Resolver already knows","steps":[
+    {"caption":"Someone else on your ISP looked up facebook a minute ago, so the resolver has it cached.","set":{"res":{"badge":"cached","hl":true},"root":{"dim":true},"tld":{"dim":true},"auth":{"dim":true}}},
+    {"caption":"One short round trip and we are done. Root, TLD and authoritative servers are never touched. This is why DNS scales to the whole internet.","seq":true,"packets":[{"from":"br","to":"res","label":"fb.com?"},{"from":"res","to":"br","label":"IP"}]}
+  ]},
+  {"label":"Browser cache hit","steps":[
+    {"caption":"You visited facebook a few seconds ago, and the TTL has not expired.","set":{"br":{"badge":"cached","hl":true},"res":{"dim":true},"root":{"dim":true},"tld":{"dim":true},"auth":{"dim":true}}},
+    {"caption":"Zero network calls for DNS. The browser goes straight to opening a TCP connection. A low TTL trades these savings for faster failover.","set":{"br":{"badge":"0 ms lookup"}}}
+  ]}
+ ]}
+</script></div>
+
+  <ol>
+    <li><strong>Check caches.</strong> Browser cache, then OS cache, then the router. Cache hit means we skip DNS entirely.</li>
+    <li><strong>Recursive resolver.</strong> Your ISP or a public resolver does the legwork. It asks a <strong>root server</strong>, which says "ask the .com servers".</li>
+    <li><strong>TLD server</strong> for .com says "facebook.com is handled by these name servers".</li>
+    <li><strong>Authoritative name server</strong> returns the actual record (an A record for IPv4, AAAA for IPv6, CNAME for an alias).</li>
+    <li>The resolver caches the answer for its <strong>TTL</strong> and hands it back.</li>
+    <li><strong>TCP connection</strong> to that IP on port 443 (three way handshake, next topic).</li>
+    <li><strong>TLS handshake:</strong> the server proves its identity with a certificate, and both sides agree on encryption keys.</li>
+    <li><strong>HTTP request</strong> <code>GET /</code> is sent. Load balancers, gateways and app servers process it, maybe hitting caches and databases.</li>
+    <li><strong>HTTP response</strong> with HTML comes back. The browser parses it and fires off more requests for CSS, JS and images (often from a CDN).</li>
+    <li><strong>Render.</strong> Layout, paint, and JavaScript runs.</li>
+  </ol>
+
+  <div class="viz" data-viz="sequence"><script type="application/json">
+{"title":"From pressing enter to pixels","width":640,"rowH":36,"pad":80,
+ "actors":[{"id":"b","label":"Browser"},{"id":"d","label":"DNS resolver","tone":"green"},{"id":"s","label":"facebook server","tone":"amber"},{"id":"cdn","label":"CDN edge","tone":"blue"}],
+ "messages":[
+  {"from":"b","to":"d","label":"where is facebook.com?","note":"Caches missed, so the browser asks DNS for the IP address."},
+  {"from":"d","to":"b","label":"157.240.22.35, TTL 300","dashed":true,"tone":"green","note":"The resolver walked root, TLD and authoritative servers (or answered from cache)."},
+  {"from":"b","to":"s","label":"SYN","note":"TCP three way handshake to port 443 begins."},
+  {"from":"s","to":"b","label":"SYN ACK","dashed":true,"tone":"amber","note":"The server agrees to open a connection."},
+  {"from":"b","to":"s","label":"ACK + TLS ClientHello","note":"The final ACK can travel with the first TLS message, saving time."},
+  {"from":"s","to":"b","label":"ServerHello, certificate","dashed":true,"tone":"amber","note":"The server proves it is really facebook.com with a certificate. With TLS 1.3 the keys are agreed in this one round trip."},
+  {"from":"b","to":"s","label":"GET / (encrypted)","note":"Now the actual HTTP request goes out, inside the TLS tunnel."},
+  {"from":"s","to":"b","label":"200 OK, HTML","dashed":true,"tone":"amber","note":"Load balancers and app servers build the page and send back the HTML."},
+  {"from":"b","to":"cdn","label":"GET app.js, style.css, images","note":"The browser parses the HTML and fetches static assets, usually from a nearby CDN edge."},
+  {"from":"cdn","to":"b","label":"200 assets (cached at edge)","dashed":true,"tone":"blue","note":"The CDN serves them from a location close to you, fast."},
+  {"from":"b","to":"b","label":"layout, paint, run JS","note":"Finally the browser renders the page. Every step above is a place where latency can hide."}
+ ]}
+</script></div>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You captured the key layering idea: for www.facebook.com, at the application layer HTTP is called, and at the transport layer it internally makes a TCP connection.</p>
+  </div>
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>DNS is also a load balancing and failover tool. Returning different IPs to different users (round robin DNS or geo DNS) spreads traffic across data centres, and a low TTL lets you fail over quickly. Mention this when discussing global scale.</p>
+  </div>
+</section>
+
+<!-- 7 LAYERS -->
+<section class="topic" id="network-layers">
+  <h2>Network layers, the practical version</h2>
+  <p class="sub">You do not need to recite all seven, but you must know where L4 and L7 live.</p>
+
+  <p>Think of sending a parcel. You write the letter (application), put it in an envelope with a tracking service (transport), the postal network decides the route between cities (network), and the truck physically drives it (link and physical). Each layer only cares about its own job.</p>
+  <table>
+    <thead><tr><th>OSI layer</th><th>TCP/IP model</th><th>What it does</th><th>Examples</th></tr></thead>
+    <tbody>
+      <tr><td>7 Application</td><td rowspan="3">Application</td><td>Meaning of the data your app sends</td><td>HTTP, DNS, SMTP, WebSocket, gRPC</td></tr>
+      <tr><td>6 Presentation</td><td>Encoding, encryption</td><td>TLS, JSON, compression</td></tr>
+      <tr><td>5 Session</td><td>Managing long conversations</td><td>Session setup, RPC sessions</td></tr>
+      <tr><td>4 Transport</td><td>Transport</td><td>End to end delivery between processes, using ports</td><td>TCP, UDP, QUIC</td></tr>
+      <tr><td>3 Network</td><td>Internet</td><td>Routing between machines using IP addresses</td><td>IP, ICMP</td></tr>
+      <tr><td>2 Data link</td><td rowspan="2">Link</td><td>Delivery on the local network using MAC addresses</td><td>Ethernet, WiFi</td></tr>
+      <tr><td>1 Physical</td><td>Bits on wire or radio</td><td>Cables, fibre, radio</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="osilayers"><script type="application/json">
+{"title":"Encapsulation: wrapping a request layer by layer","hint":"Step through, or switch view"}
+</script></div>
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>When someone says "L4 load balancer", they mean it only looks at IPs and ports (transport layer). "L7 load balancer" means it can read HTTP: URLs, headers, cookies. That distinction comes up constantly in Phase 4.</p>
+  </div>
+</section>
+
+<!-- 8 TCP UDP -->
+<section class="topic" id="tcp-udp">
+  <h2>TCP vs UDP</h2>
+  <p class="sub">Registered post with tracking versus throwing postcards really fast.</p>
+
+  <h3>TCP: Transmission Control Protocol</h3>
+  <p>TCP is the careful courier. Before sending anything it opens a connection with a <strong>three way handshake</strong>, then guarantees every byte arrives, in order, without duplicates.</p>
+
+  <div class="viz" data-viz="sequence"><script type="application/json">
+{"title":"TCP: handshake, data, a lost segment and recovery","width":640,"rowH":38,"pad":110,
+ "actors":[{"id":"c","label":"Client"},{"id":"s","label":"Server","tone":"green"}],
+ "messages":[
+  {"from":"c","to":"s","label":"SYN  seq=100","note":"<b>1 · SYN.</b> The client asks to open a connection and picks a random starting sequence number, 100."},
+  {"from":"s","to":"c","label":"SYN ACK  seq=300, ack=101","dashed":true,"tone":"green","note":"<b>2 · SYN ACK.</b> The server agrees, picks its own sequence number 300, and acknowledges 101: the next byte it expects from the client."},
+  {"from":"c","to":"s","label":"ACK  ack=301","note":"<b>3 · ACK.</b> The client confirms. One full round trip has passed and no data has moved yet. That is the price of reliability."},
+  {"from":"c","to":"s","label":"data seq=101 (500 bytes)","note":"Data flows. Each segment carries the sequence number of its first byte."},
+  {"from":"s","to":"c","label":"ACK ack=601","dashed":true,"tone":"green","note":"The server says: I have everything up to byte 600, send 601 next. ACKs are cumulative."},
+  {"from":"c","to":"s","label":"data seq=601","lost":true,"tone":"red","note":"This segment is <b>dropped</b> by a congested router somewhere. The server never sees it."},
+  {"from":"c","to":"s","label":"data seq=1101","note":"The next segment arrives fine, but it is out of order. TCP buffers it and will not give it to the app yet."},
+  {"from":"s","to":"c","label":"ACK ack=601 (duplicate)","dashed":true,"tone":"red","note":"The server repeats ack=601: I am still missing byte 601. Duplicate ACKs (or a timeout) tell the sender something was lost."},
+  {"from":"c","to":"s","label":"retransmit seq=601","tone":"amber","note":"The client <b>retransmits</b> the missing segment and its congestion window shrinks, so it sends more gently for a while."},
+  {"from":"s","to":"c","label":"ACK ack=1601","dashed":true,"tone":"green","note":"The gap is filled. The server delivers bytes 601 to 1600 to the app, in order, and acknowledges all of them at once."}
+ ]}
+</script></div>
+
+  <ul>
+    <li><strong>Segmentation:</strong> data is broken into small packets that are easy to transport.</li>
+    <li><strong>Ordering:</strong> sequence numbers let the receiver put packets back in the right order.</li>
+    <li><strong>Reliability:</strong> the receiver acknowledges what it got. Missing or damaged packets (caught by checksums) are retransmitted.</li>
+    <li><strong>Flow control:</strong> the receiver advertises a window so a fast sender does not drown a slow receiver.</li>
+    <li><strong>Congestion control:</strong> the sender's congestion window grows slowly (slow start) and shrinks on packet loss so the network is not overwhelmed.</li>
+  </ul>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You noted that TCP confirms whether the connection is met and retries if not, breaks data into smaller packets, receives them in the right sequence, retransmits damaged packets, and gives you a confirmation. Because of the connection setup it is slower, and the queue window size must be chosen well or it leads to congestion. UDP, by contrast, has no checks and no delivery confirmation, so it is fast but may lose data, which is why video calls and Zoom use it.</p>
+  </div>
+
+  <h3>UDP: User Datagram Protocol</h3>
+  <p>UDP just fires datagrams at an address. No handshake, no acknowledgements, no ordering, no retransmission. That sounds bad, but for live video, a frame that arrives late is worthless anyway, so you would rather skip it than wait. The application can add whatever little reliability it actually needs.</p>
+
+  <div class="viz" data-viz="tcpudp"><script type="application/json">
+{"title":"Same lossy network, TCP vs UDP","hint":"Drag the loss, press send"}
+</script></div>
+
+  <table>
+    <thead><tr><th></th><th>TCP</th><th>UDP</th></tr></thead>
+    <tbody>
+      <tr><td>Connection</td><td>Connection oriented (handshake)</td><td>Connectionless</td></tr>
+      <tr><td>Delivery</td><td>Guaranteed, retransmits</td><td>Best effort, may drop</td></tr>
+      <tr><td>Order</td><td>Preserved</td><td>Not guaranteed</td></tr>
+      <tr><td>Header size</td><td>20+ bytes</td><td>8 bytes</td></tr>
+      <tr><td>Speed</td><td>Slower, more overhead</td><td>Faster, lightweight</td></tr>
+      <tr><td>Use cases</td><td>Web (HTTP/1.1, HTTP/2), email, file transfer, databases</td><td>Video and voice calls, online games, DNS lookups, live streaming, broadcast</td></tr>
+    </tbody>
+  </table>
+  <div class="callout info"><strong>Real world</strong>
+    <p>QUIC, the transport under HTTP/3, is built on top of UDP but reimplements reliability and encryption in user space. It gets faster connection setup and avoids TCP's head of line blocking. So "UDP is unreliable" is about the raw protocol, not about what you can build on it.</p>
+  </div>
+</section>
+
+<!-- 9 HTTP -->
+<section class="topic" id="http">
+  <h2>HTTP and HTTPS</h2>
+  <p class="sub">The language browsers and APIs speak.</p>
+
+  <p><strong>HTTP</strong> (HyperText Transfer Protocol) is an application layer protocol. A client sends a request with a method, a path, headers and an optional body. The server sends a status code, headers and a body. Crucially, HTTP is <strong>stateless</strong>: each request stands alone, which is exactly why it scales so well (any server can handle any request).</p>
+
+<pre><code>GET /api/users/42 HTTP/1.1
+Host: api.example.com
+Authorization: Bearer eyJhbGciOi...
+Accept: application/json
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: max-age=60
+
+{"id": 42, "name": "Asha"}</code></pre>
+
+  <h3>Status codes you should know cold</h3>
+  <table>
+    <thead><tr><th>Range</th><th>Meaning</th><th>Common ones</th></tr></thead>
+    <tbody>
+      <tr><td>2xx</td><td>Success</td><td>200 OK, 201 Created, 202 Accepted (async job queued), 204 No Content</td></tr>
+      <tr><td>3xx</td><td>Redirect</td><td>301 Moved Permanently, 302 Found, 304 Not Modified (cache still valid)</td></tr>
+      <tr><td>4xx</td><td>Client's fault</td><td>400 Bad Request, 401 Unauthorized (not logged in), 403 Forbidden (logged in, not allowed), 404 Not Found, 409 Conflict, 429 Too Many Requests</td></tr>
+      <tr><td>5xx</td><td>Server's fault</td><td>500 Internal Error, 502 Bad Gateway, 503 Service Unavailable, 504 Gateway Timeout</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Who sends which status code?","hint":"Pick a scenario","width":640,"height":250,
+ "nodes":[
+  {"id":"c","shape":"user","x":60,"y":120,"label":"Client"},
+  {"id":"gw","x":220,"y":125,"label":"Gateway or LB","sub":"auth, rate limits","tone":"blue","w":130},
+  {"id":"app","x":405,"y":125,"label":"App server","tone":"green"},
+  {"id":"db","shape":"db","x":565,"y":125,"label":"Database","tone":"amber","w":100}
+ ],
+ "edges":[{"from":"c","to":"gw"},{"from":"gw","to":"app"},{"from":"app","to":"db"}],
+ "scenarios":[
+  {"label":"200 OK","steps":[
+    {"caption":"A normal request travels all the way to the database.","seq":true,"packets":[{"from":"c","to":"gw","label":"GET"},{"from":"gw","to":"app","label":"GET"},{"from":"app","to":"db","label":"query"}]},
+    {"caption":"Data comes back and the client receives <b>200 OK</b> with a body. 2xx means success.","seq":true,"packets":[{"from":"db","to":"app","label":"rows"},{"from":"app","to":"gw","label":"200"},{"from":"gw","to":"c","label":"200 OK","tone":"green"}]}
+  ]},
+  {"label":"304 Not Modified","steps":[
+    {"caption":"The client already has a copy and sends its <b>ETag</b> in an If None Match header: here is the version I have.","seq":true,"packets":[{"from":"c","to":"gw","label":"ETag v7"},{"from":"gw","to":"app","label":"ETag v7"}]},
+    {"caption":"Nothing changed, so the server replies <b>304</b> with no body. The client reuses its cached copy, saving bandwidth.","seq":true,"packets":[{"from":"app","to":"gw","label":"304"},{"from":"gw","to":"c","label":"304","tone":"green"}]}
+  ]},
+  {"label":"401 vs 403","steps":[
+    {"caption":"No token at all. The gateway rejects it at the edge with <b>401 Unauthorized</b>: we do not know who you are.","seq":true,"packets":[{"from":"c","to":"gw","label":"no token"},{"from":"gw","to":"c","label":"401","tone":"red"}]},
+    {"caption":"Valid token, but a regular user asks for an admin page. The app says <b>403 Forbidden</b>: we know who you are, and the answer is no.","seq":true,"packets":[{"from":"c","to":"gw","label":"token"},{"from":"gw","to":"app","label":"admin?"},{"from":"app","to":"gw","label":"403"},{"from":"gw","to":"c","label":"403","tone":"red"}]}
+  ]},
+  {"label":"429 rate limited","steps":[
+    {"caption":"A buggy script fires requests in a tight loop.","packets":[{"from":"c","to":"gw","count":6,"gap":150}],"then":{"gw":{"badge":"limit hit","badgeTone":"red"}}},
+    {"caption":"The gateway answers <b>429 Too Many Requests</b> with a Retry After header, protecting the app servers behind it. Still a 4xx: the client misbehaved.","packets":[{"from":"gw","to":"c","label":"429","tone":"red","count":3,"gap":200}]}
+  ]},
+  {"label":"502 and 504","steps":[
+    {"caption":"The app server process crashed. The gateway cannot get a valid response from upstream, so it returns <b>502 Bad Gateway</b>.","set":{"app":{"down":true}},"seq":true,"packets":[{"from":"c","to":"gw","label":"GET"},{"from":"gw","to":"app","lost":true,"tone":"red"},{"from":"gw","to":"c","label":"502","tone":"red"}]},
+    {"caption":"Now the app is back but the database is crawling. The gateway gives up after its timeout: <b>504 Gateway Timeout</b>. 5xx means the server side failed.","set":{"app":{"down":false},"db":{"badge":"slow","badgeTone":"red"}},"seq":true,"packets":[{"from":"c","to":"gw","label":"GET"},{"from":"gw","to":"app","label":"GET"},{"from":"app","to":"db","label":"query","dur":2200},{"from":"gw","to":"c","label":"504","tone":"red"}]}
+  ]}
+ ]}
+</script></div>
+
+  <h3>Headers worth name dropping</h3>
+  <div class="keyterms"><span><code>Cache-Control</code></span><span><code>ETag</code> / <code>If-None-Match</code></span><span><code>Authorization</code></span><span><code>Content-Type</code></span><span><code>Accept-Encoding</code></span><span><code>Set-Cookie</code></span><span><code>Retry-After</code></span><span><code>Idempotency-Key</code></span><span><code>X-Request-Id</code></span></div>
+
+  <h3>HTTP versions</h3>
+  <table>
+    <thead><tr><th>Version</th><th>Transport</th><th>Big idea</th><th>Pain it fixed</th></tr></thead>
+    <tbody>
+      <tr><td>HTTP/1.1</td><td>TCP</td><td>Persistent keep alive connections, text based</td><td>Opening a new TCP connection per request. Still one request at a time per connection, so browsers open ~6 in parallel.</td></tr>
+      <tr><td>HTTP/2</td><td>TCP</td><td>Binary framing, multiplexing many streams on one connection, header compression (HPACK), server push</td><td>Application level head of line blocking. But one lost TCP packet still stalls all streams.</td></tr>
+      <tr><td>HTTP/3</td><td>QUIC over UDP</td><td>Independent streams, 0 or 1 RTT setup, connection migration (switch WiFi to 4G without reconnecting)</td><td>TCP level head of line blocking and slow handshakes.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="httpversions"><script type="application/json">
+{"title":"Load one page over HTTP/1.1, HTTP/2 and HTTP/3","hint":"Drag sliders, drop a packet"}
+</script></div>
+
+  <h3>HTTPS</h3>
+  <p>HTTPS is just HTTP inside a <strong>TLS</strong> tunnel. TLS gives you three things: <strong>encryption</strong> (nobody on the WiFi can read it), <strong>integrity</strong> (nobody can tamper with it), and <strong>authentication</strong> (the certificate, signed by a trusted certificate authority, proves you are really talking to facebook.com). The handshake uses asymmetric crypto to agree on a symmetric session key, then the actual data uses fast symmetric encryption. TLS 1.3 needs only one round trip for this.</p>
+
+  <div class="viz" data-viz="sequence"><script type="application/json">
+{"title":"HTTPS with TLS 1.3, step by step","width":640,"rowH":38,"pad":110,
+ "actors":[{"id":"c","label":"Browser"},{"id":"s","label":"Server","tone":"green"}],
+ "messages":[
+  {"from":"c","to":"s","label":"TCP handshake (1 round trip)","tone":"muted","note":"First the usual TCP SYN, SYN ACK, ACK. TLS rides on top of an open TCP connection."},
+  {"from":"c","to":"s","label":"ClientHello + key share","note":"The browser lists the cipher suites it supports and sends its half of a Diffie Hellman key exchange right away."},
+  {"from":"s","to":"c","label":"ServerHello, certificate, Finished","dashed":true,"tone":"green","note":"The server sends its key share and its <b>certificate</b>, signed by a trusted certificate authority. Both sides can now compute the same symmetric session key."},
+  {"from":"c","to":"c","label":"verify certificate chain","note":"The browser checks the signature chain up to a root CA it trusts and that the name matches facebook.com. This is <b>authentication</b>."},
+  {"from":"c","to":"s","label":"Finished + GET / (encrypted)","note":"Just one round trip of TLS, and the first HTTP request is already on its way, encrypted with the fast symmetric key."},
+  {"from":"s","to":"c","label":"200 OK (encrypted)","dashed":true,"tone":"green","note":"Everything from here on has <b>encryption</b> and <b>integrity</b>: nobody on the coffee shop WiFi can read or change it."}
+ ]}
+</script></div>
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>"TLS termination at the load balancer" is a phrase worth using. The LB decrypts traffic once, inspects it for L7 routing, and talks to backends over a private network (or re encrypts with mutual TLS in zero trust setups).</p>
+  </div>
+</section>
+
+<!-- 10 API STYLES -->
+<section class="topic" id="api-styles">
+  <h2>SOAP, REST, GraphQL and gRPC</h2>
+  <p class="sub">Four ways to agree on how services ask each other for things.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>SOAP (Simple Object Access Protocol) serialises objects into XML, sends bytes, and the other side deserialises them into its own objects (Java on one side, Python on the other). Companies that used SOA often used SOAP. XML used lots of memory, made messages bulky, slowed apps down and carried more metadata than real data, so SOAP is "old school". REST (Representational State Transfer) is more flexible (XML, text, JSON), prefers JSON because it is light and quick to convert, is built on HTTP which is stateless and therefore easy to scale, and is focused on resources rather than actions.</p>
+  </div>
+
+  <h3>Action vs resource thinking</h3>
+  <p>SOAP thinks in verbs: <code>getUserDetails()</code>, <code>cancelOrder()</code>. REST thinks in nouns and lets HTTP methods be the verbs: <code>GET /users/42</code>, <code>DELETE /orders/7</code>. This is the cleanest way to explain the difference.</p>
+
+  <h3>GraphQL</h3>
+  <p>Created at Facebook. There is one endpoint, and the client sends a query describing exactly the fields it wants. Great for mobile apps where over fetching (getting 40 fields when you need 3) and under fetching (needing 5 round trips to assemble one screen) hurt. The trade offs: HTTP caching is harder because everything is a POST to one URL, and a careless query can be very expensive on the server, so you need query cost limits.</p>
+
+  <h3>gRPC</h3>
+  <p>Created at Google. You define services and messages in Protocol Buffers, a compact binary format, and code is generated for both sides. It runs on HTTP/2, supports streaming in both directions, and is much faster and smaller than JSON. It is the default for internal service to service calls in many companies. Browsers do not speak it natively, so public APIs usually stay REST.</p>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"REST","text":"Goal for every tab: a profile screen needs the user's name and their last 3 orders.","viz":"flow","opts":{"title":"REST: resources and HTTP verbs","width":640,"height":240,
+  "nodes":[
+   {"id":"app","x":90,"y":120,"label":"Mobile app","w":120},
+   {"id":"api","x":330,"y":120,"label":"REST API","sub":"/users, /orders","tone":"green","w":140},
+   {"id":"db","shape":"db","x":550,"y":120,"label":"DB","tone":"amber","w":90}
+  ],
+  "edges":[{"from":"app","to":"api"},{"from":"api","to":"db"}],
+  "steps":[
+   {"caption":"Round trip 1: <code>GET /users/42</code>. Nouns in the URL, the HTTP method is the verb.","seq":true,"packets":[{"from":"app","to":"api","label":"GET user"},{"from":"api","to":"app","label":"40 fields"}],"then":{"app":{"badge":"over fetched"}}},
+   {"caption":"We needed 1 field but got 40: <b>over fetching</b>. And the orders are a separate resource, so round trip 2: <code>GET /users/42/orders</code> (<b>under fetching</b>).","seq":true,"packets":[{"from":"app","to":"api","label":"GET orders"},{"from":"api","to":"app","label":"orders"}]},
+   {"caption":"Two round trips, but every response is a plain cacheable GET. CDNs and browsers can cache REST easily.","set":{"app":{"badge":"2 round trips"}}}
+  ]}},
+ {"label":"GraphQL","viz":"flow","opts":{"title":"GraphQL: the client picks the fields","width":640,"height":240,
+  "nodes":[
+   {"id":"app","x":90,"y":120,"label":"Mobile app","w":120},
+   {"id":"gq","x":310,"y":120,"label":"GraphQL server","sub":"one endpoint","tone":"brand","w":140},
+   {"id":"us","x":530,"y":60,"label":"Users resolver","tone":"green","w":130},
+   {"id":"os","x":530,"y":180,"label":"Orders resolver","tone":"green","w":130}
+  ],
+  "edges":[{"from":"app","to":"gq","label":"POST /graphql"},{"from":"gq","to":"us"},{"from":"gq","to":"os"}],
+  "steps":[
+   {"caption":"One request describing exactly the shape wanted: <code>{ user(id:42) { name orders(last:3) { total } } }</code>","packets":[{"from":"app","to":"gq","label":"query"}]},
+   {"caption":"The server fans out to resolvers on the fast internal network.","packets":[{"from":"gq","to":"us","label":"name"},{"from":"gq","to":"os","label":"orders"},{"from":"us","to":"gq","delay":1000},{"from":"os","to":"gq","delay":1000}]},
+   {"caption":"One response with exactly those fields. Great for mobile. The cost: it is all POST to one URL, so HTTP caching is hard, and you need query cost limits.","packets":[{"from":"gq","to":"app","label":"4 fields"}],"then":{"app":{"badge":"1 round trip"}}}
+  ]}},
+ {"label":"gRPC","viz":"flow","opts":{"title":"gRPC: typed binary calls between services","width":640,"height":240,
+  "nodes":[
+   {"id":"a","x":110,"y":120,"label":"Orders service","sub":"generated Go client","tone":"blue","w":150},
+   {"id":"b","x":500,"y":120,"label":"Users service","sub":"generated Java server","tone":"green","w":160}
+  ],
+  "edges":[{"from":"a","to":"b","label":"HTTP/2, Protobuf","both":true}],
+  "steps":[
+   {"caption":"A call looks like a local function: <code>users.GetUser({id: 42})</code>. Code for both sides is generated from one <code>.proto</code> contract.","packets":[{"from":"a","to":"b","label":"GetUser","shape":"square"}]},
+   {"caption":"The reply is compact binary Protobuf, far smaller and faster to parse than JSON.","packets":[{"from":"b","to":"a","label":"User","shape":"square"}]},
+   {"caption":"HTTP/2 also allows <b>streaming</b>: the server pushes a stream of messages over one connection. Browsers cannot speak it natively, so it lives inside the data centre.","packets":[{"from":"b","to":"a","label":"event","shape":"square","count":5,"gap":220}]}
+  ]}},
+ {"label":"SOAP","viz":"flow","opts":{"title":"SOAP: verbs wrapped in XML envelopes","width":640,"height":240,
+  "nodes":[
+   {"id":"a","x":110,"y":120,"label":"Bank client","sub":"Java","w":130},
+   {"id":"b","x":500,"y":120,"label":"SOAP service","sub":"described by a WSDL","tone":"amber","w":160}
+  ],
+  "edges":[{"from":"a","to":"b","label":"HTTP POST, XML"}],
+  "steps":[
+   {"caption":"The client calls an <b>action</b>: <code>getUserDetails(42)</code>, serialised into a verbose XML envelope with headers and namespaces.","packets":[{"from":"a","to":"b","label":"XML env","dur":1600}]},
+   {"caption":"The reply is XML too, often more metadata than data. Strict WSDL contracts and built in standards (like WS Security) are why banks still use it, but it is heavy.","packets":[{"from":"b","to":"a","label":"XML env","dur":1600}]}
+  ]}}
+]}
+</script></div>
+
+  <table>
+    <thead><tr><th></th><th>SOAP</th><th>REST</th><th>GraphQL</th><th>gRPC</th></tr></thead>
+    <tbody>
+      <tr><td>Format</td><td>XML only</td><td>Usually JSON</td><td>JSON</td><td>Protobuf (binary)</td></tr>
+      <tr><td>Transport</td><td>HTTP, SMTP, others</td><td>HTTP</td><td>HTTP (usually POST)</td><td>HTTP/2</td></tr>
+      <tr><td>Contract</td><td>WSDL, strict</td><td>Loose (OpenAPI optional)</td><td>Strongly typed schema</td><td>Strongly typed .proto</td></tr>
+      <tr><td>Style</td><td>Actions</td><td>Resources</td><td>Client chooses fields</td><td>Remote procedure calls</td></tr>
+      <tr><td>Caching</td><td>Hard</td><td>Easy (HTTP caching)</td><td>Hard</td><td>Hard</td></tr>
+      <tr><td>Performance</td><td>Heavy</td><td>Good</td><td>Good, flexible</td><td>Excellent</td></tr>
+      <tr><td>Best for</td><td>Legacy enterprise, banking</td><td>Public APIs, web</td><td>Complex frontends, mobile</td><td>Internal microservices, streaming</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="bars"><script type="application/json">
+{"title":"Bytes on the wire for the same user","log":false,"items":[
+  {"label":"REST returning the full user object (40 fields)","value":1800,"display":"about 1,800 B","tone":"red"},
+  {"label":"SOAP envelope, 3 fields","value":420,"display":"about 420 B","tone":"amber"},
+  {"label":"GraphQL, exactly 3 fields","value":95,"display":"about 95 B","tone":"brand"},
+  {"label":"REST JSON, 3 fields","value":75,"display":"about 75 B","tone":"green"},
+  {"label":"gRPC Protobuf, 3 fields","value":40,"display":"about 40 B","tone":"blue"}
+ ],
+ "caption":"Illustrative sizes for name, email and city. Format matters (XML is bulky, Protobuf is tiny), but <b>asking for the right fields</b> often matters even more."}
+</script></div>
+</section>
+
+<!-- 11 REST DESIGN -->
+<section class="topic" id="rest-api-design">
+  <h2>Designing a REST API properly</h2>
+  <p class="sub">Every system design interview has an "API" step. This is how to nail it.</p>
+
+  <h3>CRUD mapped to HTTP methods</h3>
+  <table>
+    <thead><tr><th>Operation</th><th>Method</th><th>Example</th><th>Idempotent?</th><th>Safe (no side effects)?</th></tr></thead>
+    <tbody>
+      <tr><td>Create</td><td>POST</td><td><code>POST /orders</code></td><td>No</td><td>No</td></tr>
+      <tr><td>Read</td><td>GET</td><td><code>GET /orders/7</code></td><td>Yes</td><td>Yes</td></tr>
+      <tr><td>Replace</td><td>PUT</td><td><code>PUT /orders/7</code> with full body</td><td>Yes</td><td>No</td></tr>
+      <tr><td>Partial update</td><td>PATCH</td><td><code>PATCH /orders/7</code> with only changed fields</td><td>Not guaranteed</td><td>No</td></tr>
+      <tr><td>Delete</td><td>DELETE</td><td><code>DELETE /orders/7</code></td><td>Yes</td><td>No</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Idempotency, explained properly</h3>
+  <p>An operation is <strong>idempotent</strong> if doing it once or doing it ten times leaves the system in the same state. Setting your profile name to "Asha" is idempotent. Adding ₹100 to a wallet is not. Your notes used a lovely example: requesting an OTP is not idempotent, because you get a new OTP each time.</p>
+  <p>Why do we care? Networks fail. A client sends a request, the response is lost, and the client does not know whether it worked. If the operation is idempotent, it can safely retry. If not, a retry could charge a customer twice.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You mapped C to POST (non idempotent), R to GET, U to PUT and D to DELETE (all idempotent). You also noted that PUT replaces the whole resource while PATCH only sends the part to update, so PATCH is lighter.</p>
+  </div>
+  <div class="callout fix"><strong>Correction to your notes</strong>
+    <p>Your notes say PATCH is idempotent. It is <strong>not guaranteed</strong> to be. <code>PATCH {"name": "Asha"}</code> happens to be idempotent, but <code>PATCH {"op": "increment", "field": "likes"}</code> is not: each call adds one more like. The HTTP spec defines GET, PUT, DELETE (plus HEAD and OPTIONS) as idempotent, and POST and PATCH as not idempotent by default.</p>
+  </div>
+
+  <h3>Making non idempotent calls safe: idempotency keys</h3>
+  <p>For payments, the client generates a unique key (a UUID) and sends it as an <code>Idempotency-Key</code> header. The server stores the key along with the result. If the same key arrives again, the server returns the stored result instead of charging again. This is exactly how Stripe's API works, and it is a fantastic detail to mention in a payment system design.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"The lost response problem: retry safely or charge twice","hint":"Pick a scenario","width":640,"height":290,
+ "nodes":[
+  {"id":"c","shape":"user","x":60,"y":110,"label":"Mobile app"},
+  {"id":"api","x":280,"y":120,"label":"Payments API","tone":"brand","w":130},
+  {"id":"bank","x":540,"y":120,"label":"Card network","sub":"moves real money","tone":"amber","w":140},
+  {"id":"store","shape":"db","x":280,"y":235,"label":"Key store","sub":"key to result","tone":"green","w":120,"h":60}
+ ],
+ "edges":[{"from":"c","to":"api"},{"from":"api","to":"bank"},{"from":"api","to":"store","both":true,"dashed":true}],
+ "scenarios":[
+  {"label":"Retry without a key","steps":[
+    {"caption":"The app sends <code>POST /payments</code> for ₹500. The API charges the card.","seq":true,"packets":[{"from":"c","to":"api","label":"POST ₹500"},{"from":"api","to":"bank","label":"charge"}],"then":{"bank":{"badge":"charged x1"}}},
+    {"caption":"The success response is lost on a flaky mobile network. The app only sees a timeout and has no idea the charge went through.","packets":[{"from":"api","to":"c","label":"200","lost":true,"tone":"red"}]},
+    {"caption":"The app retries. POST is <b>not idempotent</b>, so the server treats it as a brand new payment ...","seq":true,"packets":[{"from":"c","to":"api","label":"POST ₹500"},{"from":"api","to":"bank","label":"charge"}],"then":{"bank":{"badge":"charged x2","badgeTone":"red","hl":true}}},
+    {"caption":"... and the customer pays twice. This is exactly the bug idempotency keys exist to prevent.","packets":[{"from":"api","to":"c","label":"200"}]}
+  ]},
+  {"label":"Retry with an idempotency key","steps":[
+    {"caption":"This time the app generates a unique key once, <code>9f1c</code>, and sends it with the request.","packets":[{"from":"c","to":"api","label":"key 9f1c"}]},
+    {"caption":"The API checks the key store: never seen. It charges the card and <b>saves the key with the result</b>, atomically.","seq":true,"packets":[{"from":"api","to":"store","label":"seen?"},{"from":"store","to":"api","label":"no"},{"from":"api","to":"bank","label":"charge"},{"from":"api","to":"store","label":"save"}],"then":{"bank":{"badge":"charged x1"},"store":{"badge":"9f1c: paid"}}},
+    {"caption":"The response is lost again, so the app retries <b>with the same key</b>.","seq":true,"packets":[{"from":"api","to":"c","label":"200","lost":true,"tone":"red"},{"from":"c","to":"api","label":"key 9f1c"}]},
+    {"caption":"The key is found, so the API returns the stored result and does <b>not</b> charge again. One payment, however many retries.","seq":true,"packets":[{"from":"api","to":"store","label":"seen?"},{"from":"store","to":"api","label":"yes"},{"from":"api","to":"c","label":"200 saved","tone":"green"}],"then":{"bank":{"hl":true}}}
+  ]},
+  {"label":"PUT is naturally safe","steps":[
+    {"caption":"<code>PUT /users/42/name</code> with \"Asha\" sets a value instead of adding one.","seq":true,"packets":[{"from":"c","to":"api","label":"PUT Asha"},{"from":"api","to":"c","label":"200","lost":true,"tone":"red"}]},
+    {"caption":"Retrying sets it to \"Asha\" again. Same end state no matter how many times it runs, so no key is needed. That is what <b>idempotent</b> means.","seq":true,"packets":[{"from":"c","to":"api","label":"PUT Asha"},{"from":"api","to":"c","label":"200","tone":"green"}]}
+  ]}
+ ]}
+</script></div>
+
+<pre class="diagram">Client ── POST /payments  Idempotency-Key: 9f1c... ──▶ Server
+                                                       │ key seen before?
+                                                       ├─ no  → charge card, save (key → result)
+                                                       └─ yes → return saved result, do NOT charge</pre>
+
+  <h3>Pagination: offset vs cursor</h3>
+  <table>
+    <thead><tr><th></th><th>Offset (<code>?page=5&amp;limit=20</code>)</th><th>Cursor (<code>?after=msg_8812&amp;limit=20</code>)</th></tr></thead>
+    <tbody>
+      <tr><td>How</td><td>Skip N rows, take M</td><td>Start after the last item seen, usually by an indexed sorted key</td></tr>
+      <tr><td>Performance</td><td>Gets slow on deep pages: the DB still scans the skipped rows</td><td>Constant time with an index</td></tr>
+      <tr><td>New items inserted</td><td>Duplicates or skipped items appear</td><td>Stable</td></tr>
+      <tr><td>Jump to page 50</td><td>Easy</td><td>Not possible</td></tr>
+      <tr><td>Use for</td><td>Admin tables, small datasets</td><td>Feeds, chats, infinite scroll</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"How deep pagination hurts offset queries","inputs":[
+  {"id":"page","label":"Page number the user is on","min":1,"max":100000,"log":true,"value":5000,"format":"int"},
+  {"id":"size","label":"Items per page","min":10,"max":100,"step":10,"value":20}
+ ],
+ "outputs":[
+  {"label":"Offset: rows the DB walks","expr":"page*size","format":"int","tone":"red","note":"'reads and throws away '+((page-1)*size).toLocaleString()+' rows first'","bar":"min(1,page*size/2000000)"},
+  {"label":"Cursor: rows the DB walks","expr":"size","format":"int","tone":"green","note":"'jumps straight to the cursor using the index'","bar":"min(1,size/2000000)"},
+  {"label":"Offset does this much more work","expr":"page","format":"num","unit":"times","tone":"amber"}
+ ],
+ "presets":[{"label":"First page","values":{"page":1,"size":20}},{"label":"Deep scroll in a feed","values":{"page":5000,"size":20}},{"label":"Bot crawling everything","values":{"page":100000,"size":100}}],
+ "caption":"<code>OFFSET 100000</code> still makes the database find and discard 100,000 rows. A cursor like <code>WHERE id &lt; last_seen ORDER BY id DESC LIMIT 20</code> costs the same at any depth."}
+</script></div>
+
+  <h3>Other good habits</h3>
+  <ul>
+    <li><strong>Plural nouns, nested sensibly:</strong> <code>/users/42/orders</code>, never <code>/getOrdersForUser</code>.</li>
+    <li><strong>Versioning:</strong> <code>/v1/orders</code> in the path (most common) or a header. Never break existing clients silently.</li>
+    <li><strong>Filtering and sorting</strong> via query params: <code>/orders?status=shipped&amp;sort=-created_at</code>.</li>
+    <li><strong>Meaningful status codes:</strong> 201 with a Location header after creation, 202 when work is queued asynchronously, 429 with Retry After when rate limited.</li>
+    <li><strong>Consistent error bodies:</strong> a code, a human message and a request id for tracing.</li>
+  </ul>
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>In the interview, list 3 to 5 core endpoints with method, path, key params and response. For example, a URL shortener: <code>POST /urls {longUrl}</code> returns <code>{shortCode}</code>, and <code>GET /{shortCode}</code> returns 301 or 302 to the long URL. Keep it brief, then move on to the design.</p>
+  </div>
+</section>
+
+<!-- 12 STATEFUL STATELESS -->
+<section class="topic" id="stateful-stateless">
+  <h2>Stateful vs stateless systems</h2>
+  <p class="sub">Does the server remember you, or does every visit start fresh?</p>
+
+  <p>A <strong>stateful</strong> server is like your local barber who remembers how you like your hair cut. A <strong>stateless</strong> server is a chain salon where you explain everything each time, but you can walk into any branch and get the same service.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>A stateful system stores information about the client. A stateless system behaves as if it is being called for the first time, every time. If sticky load balancing is used, the system is stateful. Stateful advantages: customised flow and better user experience (LinkedIn login preserving info). Challenges: costly, failure recovery is expensive and slow, scaling is tougher. Stateless advantages: scalable systems and fast failure recovery, though calls to the DB can be slow, so a caching layer is introduced.</p>
+  </div>
+
+  <h3>Why stateless wins for scaling</h3>
+  <p>If server A holds your shopping cart in its memory, every one of your requests must go to A (sticky sessions). If A crashes, your cart is gone. If you add servers B and C, they cannot help with your session. A stateless server holds nothing between requests, so any instance can serve any request, autoscaling becomes trivial, and a crash loses nothing.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Crash a server: stateful vs stateless","hint":"Pick a scenario","width":640,"height":300,
+ "nodes":[
+  {"id":"c","shape":"user","x":55,"y":140,"label":"Shopper"},
+  {"id":"lb","x":200,"y":150,"label":"Load balancer","tone":"blue","w":120},
+  {"id":"a","x":400,"y":60,"label":"Server A","tone":"green"},
+  {"id":"b","x":400,"y":150,"label":"Server B","tone":"green"},
+  {"id":"d","x":400,"y":240,"label":"Server C","tone":"green"},
+  {"id":"r","shape":"db","x":575,"y":150,"label":"Redis","sub":"session store","tone":"amber","w":100,"h":60}
+ ],
+ "edges":[{"from":"c","to":"lb"},{"from":"lb","to":"a"},{"from":"lb","to":"b"},{"from":"lb","to":"d"},
+  {"from":"a","to":"r","dashed":true},{"from":"b","to":"r","dashed":true},{"from":"d","to":"r","dashed":true}],
+ "scenarios":[
+  {"label":"Stateful, sticky sessions","steps":[
+    {"caption":"No shared store. The shopper adds items, and server A keeps the cart <b>in its own memory</b>.","set":{"r":{"dim":true}},"seq":true,"packets":[{"from":"c","to":"lb","label":"add item"},{"from":"lb","to":"a","label":"add item"}],"then":{"a":{"badge":"cart in RAM"},"lb":{"badge":"sticky to A"}}},
+    {"caption":"Because only A knows this shopper, the load balancer must pin every request to A. B and C cannot help, even if A is overloaded.","packets":[{"from":"c","to":"lb","count":3,"gap":250},{"from":"lb","to":"a","count":3,"gap":250,"delay":800}],"then":{"a":{"badge":"busy, cart in RAM","badgeTone":"red"}}},
+    {"caption":"Server A crashes.","set":{"a":{"down":true,"badge":""}}},
+    {"caption":"The next request goes to B, which has never heard of this shopper. <b>The cart is gone</b> and they may be logged out. Slow, painful recovery.","set":{"lb":{"badge":""}},"seq":true,"packets":[{"from":"c","to":"lb","label":"checkout"},{"from":"lb","to":"b","label":"checkout"},{"from":"b","to":"c","label":"empty cart","tone":"red"}]}
+  ]},
+  {"label":"Stateless, session in Redis","steps":[
+    {"caption":"The shopper's browser holds only a session id cookie. Server A stores the cart in <b>Redis</b>, not in its memory.","set":{"r":{"hl":true}},"seq":true,"packets":[{"from":"c","to":"lb","label":"sid=abc"},{"from":"lb","to":"a","label":"add item"},{"from":"a","to":"r","label":"save cart"}],"then":{"r":{"badge":"abc: 3 items"}}},
+    {"caption":"The next request can land anywhere. Server C loads the session from Redis and carries on. Round robin works perfectly.","seq":true,"packets":[{"from":"c","to":"lb","label":"sid=abc"},{"from":"lb","to":"d","label":"view cart"},{"from":"d","to":"r","label":"load"},{"from":"r","to":"d","label":"3 items"}]},
+    {"caption":"Server A crashes. Nothing important lived there.","set":{"a":{"down":true}}},
+    {"caption":"Checkout goes to B, which reads the same session. <b>Nothing lost</b>, and the autoscaler can replace A whenever it likes.","seq":true,"packets":[{"from":"c","to":"lb","label":"checkout"},{"from":"lb","to":"b","label":"checkout"},{"from":"b","to":"r","label":"load"},{"from":"b","to":"c","label":"paid","tone":"green"}]}
+  ]},
+  {"label":"Stateless with a JWT","steps":[
+    {"caption":"With a signed token, the client carries its identity: user id, roles and expiry, signed by the server's key.","packets":[{"from":"c","to":"lb","label":"JWT"},{"from":"lb","to":"b","label":"JWT","delay":1000}]},
+    {"caption":"Any server verifies the signature locally with <b>no lookup at all</b>. The trade off: you cannot easily revoke a token before it expires, so keep lifetimes short.","set":{"b":{"badge":"signature ok"}},"packets":[{"from":"b","to":"c","label":"200","tone":"green"}]}
+  ]}
+ ]}
+</script></div>
+
+  <h3>But users have state! Where does it go?</h3>
+  <p>The trick is not to eliminate state but to <strong>move it out</strong> of the application servers:</p>
+  <div class="grid2">
+    <div class="card"><h4>Externalised session store</h4><p>The server gives the browser a session id cookie. Session data lives in Redis, shared by all app servers. Easy to revoke (delete the key).</p></div>
+    <div class="card"><h4>Tokens (JWT)</h4><p>The server signs a token containing user id, roles and expiry. The client sends it on every request, and any server verifies the signature without a lookup. Downside: hard to revoke before expiry, so keep lifetimes short and use refresh tokens.</p></div>
+    <div class="card"><h4>Database</h4><p>Durable state like carts or drafts goes to a proper database, often fronted by a cache.</p></div>
+    <div class="card"><h4>Client side</h4><p>Some state can live in the browser or app (local storage, cookies), as long as the server never trusts it blindly.</p></div>
+  </div>
+
+  <h3>Some things are inherently stateful</h3>
+  <p>WebSocket servers hold open connections, so a chat server knows which users are connected to it. Databases and caches are stateful by definition. The design goal is: keep the stateful parts few, well understood and replicated, and keep the stateless tier wide and disposable.</p>
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>Say this sentence early in most designs: "The application tier is stateless, so we can scale it horizontally behind a load balancer; session data lives in Redis." It signals you understand the foundation of horizontal scaling.</p>
+  </div>
+</section>
+
+<!-- 13 REALTIME -->
+<section class="topic" id="realtime">
+  <h2>Real time communication: polling, long polling, SSE and WebSockets</h2>
+  <p class="sub">HTTP is "ask then answer". What if the server has news before you ask?</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>For a small chatting app you reasoned that making an HTTP call per message is not right because TCP setup is expensive and the call is short lived. Polling is making repeated HTTP calls to check if the server has data. Long polling is the optimised strategy: the client sends a request, the server holds it until data arrives or a timeout, then the client immediately asks again, which reduces the number of new connections but blocks a thread. The more streamlined approach is WebSockets: a long lived, two way connection tunnel, stateful, often via socket.io. WebSockets are used for apps like Cricinfo where scores update live without a hard refresh.</p>
+  </div>
+
+  <h3>1 · Short polling</h3>
+  <p>The client asks "anything new?" every few seconds. Simple, works everywhere, but wasteful: most responses are "no", and updates arrive up to one interval late.</p>
+
+  <h3>2 · Long polling</h3>
+  <p>The client asks, and the server <em>holds the request open</em> until it has something or a timeout (say 30 seconds) hits. Then the client immediately asks again. Near real time with plain HTTP, but each waiting client ties up a connection, and with thread per request servers, a thread.</p>
+
+  <h3>3 · Server sent events (SSE)</h3>
+  <p>The client opens one HTTP connection and the server keeps streaming events down it (<code>Content-Type: text/event-stream</code>). One direction only: server to client. Auto reconnect is built in. Perfect for live scores, notifications, stock tickers and streaming AI responses.</p>
+
+  <h3>4 · WebSockets</h3>
+  <p>It starts as an HTTP request with an <code>Upgrade: websocket</code> header. After the handshake, the same TCP connection becomes a <strong>full duplex</strong> channel: both sides can send messages at any time, with tiny framing overhead. Ideal for chat, multiplayer games, collaborative editing and live driver location (you will see this in the Uber and WhatsApp case studies in Phase 8).</p>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Short polling","text":"Time flows downward. Same chat app in each tab: a friend sends you a message at some random moment.","viz":"sequence","opts":{"title":"Short polling: are we there yet?","pad":120,"rowH":36,"actors":[{"id":"c","label":"Client"},{"id":"s","label":"Server","tone":"green"}],
+  "messages":[
+   {"from":"c","to":"s","label":"GET /messages?since=41","note":"Every 5 seconds the client asks if there is anything new."},
+   {"from":"s","to":"c","label":"200 [] (nothing)","dashed":true,"tone":"muted","note":"Usually the answer is no. A full HTTP request and response wasted."},
+   {"from":"c","to":"s","label":"GET /messages?since=41","note":"5 seconds later, ask again."},
+   {"from":"s","to":"c","label":"200 [] (nothing)","dashed":true,"tone":"muted","note":"Still nothing. Multiply this by a million users."},
+   {"from":"s","to":"s","label":"friend's message arrives","note":"A message lands on the server, but the client is between polls, so it just sits there."},
+   {"from":"c","to":"s","label":"GET /messages?since=41","note":"The next poll finally comes round."},
+   {"from":"s","to":"c","label":"200 [hi there]","dashed":true,"tone":"green","note":"Delivered, but up to a whole interval late. Simple, wasteful, and fine for a dashboard refreshing every minute."}
+  ]}},
+ {"label":"Long polling","viz":"sequence","opts":{"title":"Long polling: the server waits to answer","pad":120,"rowH":36,"actors":[{"id":"c","label":"Client"},{"id":"s","label":"Server","tone":"green"}],
+  "messages":[
+   {"from":"c","to":"s","label":"GET /messages (wait up to 30s)","note":"The client asks, and the server does not reply straight away."},
+   {"from":"s","to":"s","label":"hold request open ...","note":"The server parks the request, keeping the connection (and on thread per request servers, a thread) busy."},
+   {"from":"s","to":"s","label":"friend's message arrives","note":"A message arrives while the request is held."},
+   {"from":"s","to":"c","label":"200 [hi there]","dashed":true,"tone":"green","note":"The server answers <b>immediately</b>. Near real time with plain HTTP."},
+   {"from":"c","to":"s","label":"GET /messages (wait up to 30s)","note":"The client instantly asks again, so there is almost always a request waiting on the server."},
+   {"from":"s","to":"c","label":"200 [] after 30s timeout","dashed":true,"tone":"muted","note":"If nothing happens, the server times out with an empty reply and the cycle repeats. Fewer wasted calls than short polling."}
+  ]}},
+ {"label":"SSE","viz":"sequence","opts":{"title":"Server sent events: one way live stream","pad":120,"rowH":36,"actors":[{"id":"c","label":"Client"},{"id":"s","label":"Server","tone":"green"}],
+  "messages":[
+   {"from":"c","to":"s","label":"GET /scores (event stream)","note":"One ordinary HTTP request asking for an event stream."},
+   {"from":"s","to":"c","label":"200, connection stays open","dashed":true,"tone":"green","note":"The response never really ends. The server keeps the connection and writes to it whenever it wants."},
+   {"from":"s","to":"c","label":"event: score 120/3","dashed":true,"tone":"green","note":"Push, push, push. No new requests needed."},
+   {"from":"s","to":"c","label":"event: wicket! 120/4","dashed":true,"tone":"green","note":"Perfect for live scores, notifications and streaming LLM tokens."},
+   {"from":"c","to":"c","label":"connection drops, auto reconnect","note":"The browser's EventSource reconnects by itself and sends the last event id it saw."},
+   {"from":"s","to":"c","label":"event: score 124/4","dashed":true,"tone":"green","note":"Only server to client. If the client needs to send something, it uses a normal HTTP request."}
+  ]}},
+ {"label":"WebSocket","viz":"sequence","opts":{"title":"WebSocket: a two way tunnel","pad":120,"rowH":36,"actors":[{"id":"c","label":"Client"},{"id":"s","label":"Server","tone":"green"}],
+  "messages":[
+   {"from":"c","to":"s","label":"GET /chat, Upgrade: websocket","note":"It starts life as an HTTP request asking to switch protocols."},
+   {"from":"s","to":"c","label":"101 Switching Protocols","dashed":true,"tone":"green","note":"From now on the same TCP connection is a raw, <b>full duplex</b> message channel."},
+   {"from":"c","to":"s","label":"msg: hey!","note":"The client can send at any moment with only a few bytes of framing."},
+   {"from":"s","to":"c","label":"msg: hi there","dashed":true,"tone":"green","note":"So can the server, without being asked."},
+   {"from":"s","to":"c","label":"msg: friend is typing","dashed":true,"tone":"green","note":"Tiny, frequent messages are cheap. Ideal for chat, games and live location."},
+   {"from":"c","to":"s","label":"msg: read receipt","note":"Both directions, one long lived connection. The catch: the server is now <b>stateful</b>, it must remember who is connected to it."}
+  ]}}
+]}
+</script></div>
+
+  <table>
+    <thead><tr><th></th><th>Short polling</th><th>Long polling</th><th>SSE</th><th>WebSocket</th></tr></thead>
+    <tbody>
+      <tr><td>Direction</td><td>Client pulls</td><td>Client pulls, server holds</td><td>Server pushes</td><td>Both ways</td></tr>
+      <tr><td>Latency</td><td>Up to the interval</td><td>Near real time</td><td>Real time</td><td>Real time</td></tr>
+      <tr><td>Overhead</td><td>High, many empty requests</td><td>Medium</td><td>Low</td><td>Lowest per message</td></tr>
+      <tr><td>Complexity</td><td>Trivial</td><td>Low</td><td>Low</td><td>Higher: stateful servers, reconnection, scaling connections</td></tr>
+      <tr><td>Good for</td><td>Dashboards refreshing every minute</td><td>Fallback when sockets are blocked</td><td>Notifications, feeds, live scores, LLM token streams</td><td>Chat, games, collaborative editing, live location</td></tr>
+    </tbody>
+  </table>
+
+  <div class="viz" data-viz="calc"><script type="application/json">
+{"title":"What does short polling cost you?","inputs":[
+  {"id":"users","label":"Connected users","min":1000,"max":50000000,"log":true,"value":1000000,"format":"num"},
+  {"id":"interval","label":"Poll interval (seconds)","min":1,"max":60,"value":5},
+  {"id":"upd","label":"Real updates per user per minute","min":0.1,"max":30,"step":0.1,"value":1}
+ ],
+ "outputs":[
+  {"label":"Polling requests per second","expr":"users/interval","format":"num","tone":"red","bar":"min(1,users/interval/10000000)"},
+  {"label":"Polls that return nothing","expr":"max(0,1-min(1,upd*interval/60))","format":"pct","tone":"amber","note":"'all that HTTP and TLS work for an empty answer'"},
+  {"label":"Average extra delay with polling","expr":"interval/2","format":"time","tone":"amber"},
+  {"label":"WebSocket or SSE messages per second","expr":"users*upd/60","format":"num","tone":"green","note":"'only real updates travel, over '+(users>=1000000?round(users/1000000)+' M':round(users/1000)+' K')+' open connections'"}
+ ],
+ "presets":[{"label":"Chat app","values":{"users":1000000,"interval":5,"upd":2}},{"label":"Live cricket","values":{"users":10000000,"interval":10,"upd":3}},{"label":"Admin dashboard","values":{"users":2000,"interval":60,"upd":0.5}}],
+ "caption":"Polling load grows with users divided by interval, whether or not anything happened. Push based approaches scale with the number of <b>real</b> events, but you pay in open connections instead."}
+</script></div>
+
+  <div class="callout warn"><strong>Common mistake</strong>
+    <p>Forgetting that WebSocket servers are stateful. If user A is connected to chat server 3 and user B to chat server 7, server 7 needs a way to find out where A lives. The usual answer is a connection registry (user id to server id in Redis) plus a pub/sub layer between chat servers. Phase 8's WhatsApp design walks through this.</p>
+  </div>
+  <div class="callout info"><strong>Real world</strong>
+    <p>Load balancers must support long lived connections for WebSockets, and you scale them by connections per server rather than requests per second. Your notes estimated connections per server for the chat app; a well tuned server can hold hundreds of thousands of idle WebSocket connections since chat is not CPU intensive.</p>
+  </div>
+</section>
+
+<!-- 14 PROXIES -->
+<section class="topic" id="proxies-gateway">
+  <h2>Proxies and API gateways</h2>
+  <p class="sub">Middlemen who make everyone's life easier.</p>
+
+  <p>A <strong>proxy</strong> is a server that sits in the middle of a conversation and forwards traffic. The question is whose side it is on.</p>
+
+  <div class="viz" data-viz="tabs"><script type="application/json">
+{"tabs":[
+ {"label":"Forward proxy","text":"A forward proxy works for the clients. The websites only ever see the proxy.","viz":"flow","opts":{"title":"Forward proxy: hides the clients","width":640,"height":280,
+  "zones":[{"x":15,"y":20,"w":320,"h":240,"label":"Office network","tone":"brand"}],
+  "nodes":[
+   {"id":"c1","x":90,"y":70,"label":"Laptop 1","sub":"10.0.0.11","w":110},
+   {"id":"c2","x":90,"y":150,"label":"Laptop 2","sub":"10.0.0.12","w":110},
+   {"id":"c3","x":90,"y":230,"label":"Laptop 3","sub":"10.0.0.13","w":110},
+   {"id":"px","x":260,"y":150,"label":"Forward proxy","sub":"Squid","tone":"amber","w":120},
+   {"id":"s1","x":540,"y":80,"label":"news.com","tone":"green","w":120},
+   {"id":"s2","x":540,"y":220,"label":"blocked.com","tone":"red","w":120}
+  ],
+  "edges":[{"from":"c1","to":"px"},{"from":"c2","to":"px"},{"from":"c3","to":"px"},{"from":"px","to":"s1","label":"public IP 203.0.113.5"},{"from":"px","to":"s2","dashed":true}],
+  "steps":[
+   {"caption":"Laptop 1 asks for news.com. Its browser is <b>configured</b> to send everything to the proxy.","seq":true,"packets":[{"from":"c1","to":"px","label":"news.com"},{"from":"px","to":"s1","label":"GET"}]},
+   {"caption":"news.com sees only the proxy's public IP. It has no idea which laptop asked. That is the <b>anonymity</b> a forward proxy gives clients.","set":{"s1":{"badge":"sees 203.0.113.5"}},"seq":true,"packets":[{"from":"s1","to":"px","label":"page"},{"from":"px","to":"c1","label":"page"}]},
+   {"caption":"Laptop 2 tries a site the company blocks. The proxy refuses without the request ever leaving the office: <b>filtering</b>.","seq":true,"packets":[{"from":"c2","to":"px","label":"blocked?"},{"from":"px","to":"c2","label":"403","tone":"red"}]},
+   {"caption":"Laptop 3 asks for the same news page. The proxy serves its <b>cached</b> copy, saving the office's internet bandwidth.","set":{"px":{"badge":"cache hit"}},"seq":true,"packets":[{"from":"c3","to":"px","label":"news.com"},{"from":"px","to":"c3","label":"cached","tone":"green"}]}
+  ]}},
+ {"label":"Reverse proxy","viz":"flow","opts":{"title":"Reverse proxy: hides the servers","width":640,"height":280,
+  "zones":[{"x":300,"y":20,"w":325,"h":240,"label":"Private data centre","tone":"green"}],
+  "nodes":[
+   {"id":"c","shape":"user","x":70,"y":140,"label":"Any client"},
+   {"id":"rp","x":230,"y":150,"label":"nginx","sub":"shop.com, port 443","tone":"amber","w":130},
+   {"id":"a1","x":500,"y":70,"label":"App 1","sub":"10.1.0.4","tone":"green"},
+   {"id":"a2","x":500,"y":150,"label":"App 2","sub":"10.1.0.5","tone":"green"},
+   {"id":"a3","x":500,"y":230,"label":"App 3","sub":"10.1.0.6","tone":"green"}
+  ],
+  "edges":[{"from":"c","to":"rp"},{"from":"rp","to":"a1"},{"from":"rp","to":"a2"},{"from":"rp","to":"a3"}],
+  "steps":[
+   {"caption":"The client simply visits shop.com. It has <b>no idea</b> a proxy exists, and never learns the private app IPs.","packets":[{"from":"c","to":"rp","label":"HTTPS"}]},
+   {"caption":"nginx <b>terminates TLS</b>, then load balances the plain request to a healthy app server on the private network.","set":{"rp":{"badge":"TLS ends here"}},"seq":true,"packets":[{"from":"rp","to":"a2","label":"HTTP"},{"from":"a2","to":"rp","label":"page"},{"from":"rp","to":"c","label":"HTTPS"}]},
+   {"caption":"Static files and hot pages can be served straight from the proxy's <b>cache</b>, compressed, without touching any app server.","set":{"rp":{"badge":"cache hit"}},"seq":true,"packets":[{"from":"c","to":"rp","label":"logo.png"},{"from":"rp","to":"c","label":"cached","tone":"green"}]},
+   {"caption":"App 3 is taken out for a deploy. Clients never notice; the proxy just stops sending it traffic.","set":{"a3":{"down":true},"rp":{"badge":""}},"packets":[{"from":"rp","to":"a1","label":"req"},{"from":"rp","to":"a2","label":"req","delay":300}]}
+  ]}}
+]}
+</script></div>
+
+  <table>
+    <thead><tr><th></th><th>Forward proxy</th><th>Reverse proxy</th></tr></thead>
+    <tbody>
+      <tr><td>Sits in front of</td><td>Clients</td><td>Servers</td></tr>
+      <tr><td>Who knows about it</td><td>The client configures it</td><td>The client has no idea it exists</td></tr>
+      <tr><td>Uses</td><td>Corporate filtering, anonymity, VPN like access, caching for an office</td><td>Load balancing, TLS termination, caching, compression, hiding internal topology, WAF protection</td></tr>
+      <tr><td>Examples</td><td>Squid, corporate proxies</td><td>nginx, HAProxy, Envoy, Cloudflare</td></tr>
+    </tbody>
+  </table>
+
+  <h3>The API gateway: a reverse proxy with a business card</h3>
+  <p>An API gateway is a specialised reverse proxy for APIs, usually in front of microservices. Its typical responsibilities:</p>
+  <ul>
+    <li><strong>Routing:</strong> path or host based routing to the right service.</li>
+    <li><strong>Authentication and authorization:</strong> validate JWTs or API keys once, at the edge.</li>
+    <li><strong>Rate limiting and quotas</strong> per user or per API key (Phase 4).</li>
+    <li><strong>TLS termination</strong> and request or response transformation.</li>
+    <li><strong>Aggregation:</strong> combine several backend calls into one response (the "backend for frontend" pattern gives mobile and web their own tailored gateways).</li>
+    <li><strong>Observability:</strong> logging, metrics and attaching request ids for tracing.</li>
+    <li><strong>Resilience:</strong> timeouts, retries, circuit breaking, caching of responses.</li>
+  </ul>
+  <p>Examples: Kong, AWS API Gateway, Apigee, Envoy based gateways, Spring Cloud Gateway.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"An API gateway at work","hint":"Pick a scenario","width":640,"height":300,
+ "nodes":[
+  {"id":"c","shape":"user","x":55,"y":140,"label":"Mobile app"},
+  {"id":"gw","x":230,"y":150,"label":"API Gateway","sub":"auth · limits · routing","tone":"brand","w":150},
+  {"id":"us","x":470,"y":60,"label":"Users svc","tone":"green"},
+  {"id":"os","x":470,"y":150,"label":"Orders svc","tone":"green"},
+  {"id":"rs","x":470,"y":240,"label":"Recs svc","tone":"green"}
+ ],
+ "edges":[{"from":"c","to":"gw"},{"from":"gw","to":"us","label":"/users/*"},{"from":"gw","to":"os","label":"/orders/*"},{"from":"gw","to":"rs","label":"/recs/*"}],
+ "scenarios":[
+  {"label":"Valid request","steps":[
+    {"caption":"The request arrives with a JWT. The gateway verifies it <b>once at the edge</b> and attaches a request id for tracing.","packets":[{"from":"c","to":"gw","label":"GET /orders"}],"then":{"gw":{"badge":"token ok, id r81"}}},
+    {"caption":"Path based routing: <code>/orders/*</code> goes to the orders service, which can trust the user id the gateway passes along.","seq":true,"packets":[{"from":"gw","to":"os","label":"GET"},{"from":"os","to":"gw","label":"200"},{"from":"gw","to":"c","label":"200"}]}
+  ]},
+  {"label":"Bad token","steps":[
+    {"caption":"An expired token arrives.","packets":[{"from":"c","to":"gw","label":"old JWT"}]},
+    {"caption":"The gateway rejects it with <b>401</b>. No backend service wastes a single CPU cycle, and none of them had to implement auth themselves.","set":{"gw":{"badge":"expired","badgeTone":"red"}},"packets":[{"from":"gw","to":"c","label":"401","tone":"red"}]}
+  ]},
+  {"label":"Rate limit","steps":[
+    {"caption":"One API key floods the system with requests.","packets":[{"from":"c","to":"gw","count":7,"gap":130}],"then":{"gw":{"badge":"100 per min used","badgeTone":"red"}}},
+    {"caption":"The gateway returns <b>429</b> with Retry After. The services behind it stay calm.","packets":[{"from":"gw","to":"c","label":"429","tone":"red","count":3,"gap":200}]}
+  ]},
+  {"label":"Aggregate for mobile","steps":[
+    {"caption":"The home screen needs profile, recent orders and recommendations. Over a slow mobile network, three round trips would hurt, so the app makes <b>one call</b>.","packets":[{"from":"c","to":"gw","label":"GET /home"}]},
+    {"caption":"The gateway (acting as a backend for frontend) fans out on the fast internal network ...","packets":[{"from":"gw","to":"us"},{"from":"gw","to":"os"},{"from":"gw","to":"rs"},{"from":"us","to":"gw","delay":1000},{"from":"os","to":"gw","delay":1000},{"from":"rs","to":"gw","delay":1000}]},
+    {"caption":"... and returns one combined response trimmed for the phone. Keep this logic thin: business rules belong in the services.","packets":[{"from":"gw","to":"c","label":"home JSON","tone":"green"}]}
+  ]}
+ ]}
+</script></div>
+  <div class="callout warn"><strong>Common mistake</strong>
+    <p>Putting business logic in the gateway. It should stay thin and generic. Also remember the gateway is on every request path, so it must itself be horizontally scaled and highly available, or you have rebuilt a single point of failure.</p>
+  </div>
+</section>
+
+<!-- RECAP -->
+<section class="topic" id="recap">
+  <h2>Recap and practice questions</h2>
+  <p class="sub">Say these out loud. If you can explain them to a friend, you own them.</p>
+  <div class="recap">
+    <ul>
+      <li>A monolith is one deployable unit: simple, fast and cheap early on, but scales all or nothing and becomes a single point of failure. Monorepo is about storage, monolith is about deployment.</li>
+      <li>SOA splits the system into requester and provider services; microservices are stricter: one capability, one team, one database per service, independent deploys.</li>
+      <li>Microservices need a gateway, service discovery, observability and patience. Migrate with the strangler fig, not a rewrite.</li>
+      <li>DNS turns names into IPs through resolver, root, TLD and authoritative servers, cached by TTL. Then TCP, TLS, HTTP.</li>
+      <li>TCP is reliable and ordered with a handshake; UDP is fast and best effort. HTTP/3 rides on QUIC over UDP.</li>
+      <li>REST is resource oriented over stateless HTTP. GET, PUT, DELETE are idempotent; POST and PATCH are not guaranteed to be. Use idempotency keys for payments.</li>
+      <li>Keep app servers stateless; push state into Redis, tokens or databases.</li>
+      <li>Polling, long polling, SSE and WebSockets trade simplicity for real time capability. WebSockets are full duplex and stateful.</li>
+      <li>Forward proxies serve clients, reverse proxies serve servers, API gateways are reverse proxies specialised for APIs.</li>
+    </ul>
+  </div>
+
+  <div class="viz" data-viz="pickquiz"><script type="application/json">
+{"title":"Quick fire: pick the right tool","hint":"Click an answer",
+ "questions":[
+  {"q":"Four engineers, unvalidated product, need to ship fast. Which architecture?","options":["Microservices","Modular monolith","SOA with an ESB"],"answer":1,"why":"A modular monolith gives the fastest iteration and simplest operations, with clean boundaries so you can strangler fig pieces out later."},
+  {"q":"Live cricket scores to 10 million viewers. Data only flows server to client.","options":["Short polling every second","WebSockets","Server sent events"],"answer":2,"why":"SSE is plain HTTP, one way, with automatic reconnect, and cheaper to run than WebSockets. CDN cached polling every few seconds is also a fair answer."},
+  {"q":"A group chat where users type and receive messages constantly.","options":["WebSockets","Long polling","SSE"],"answer":0,"why":"Both sides send frequently, so a full duplex WebSocket is ideal. Remember the servers become stateful and need a connection registry."},
+  {"q":"Your payment API times out and the client wants to retry. How do you avoid double charging?","options":["Switch POST to PATCH","Idempotency key stored with the result","Retry faster"],"answer":1,"why":"The client sends a unique key; the server stores key to result atomically and replays the stored result on retries. PATCH is not guaranteed idempotent either."},
+  {"q":"A video calling app is choosing a transport for media.","options":["TCP","UDP","HTTP/1.1"],"answer":1,"why":"Freshness beats completeness. A lost UDP packet is a tiny glitch, while TCP would stall everything behind it waiting for a retransmit."},
+  {"q":"Two internal services exchange thousands of small calls per second and want a strict contract.","options":["SOAP","gRPC","GraphQL"],"answer":1,"why":"gRPC uses compact Protobuf over HTTP/2 with generated clients, which is fast and prevents contract drift. Keep REST for public APIs."},
+  {"q":"Users lose their shopping carts whenever an app server restarts. The fix?","options":["Sticky sessions","Bigger servers","Move session state to Redis or tokens"],"answer":2,"why":"Make the app tier stateless. Sticky sessions are exactly what causes the loss when the pinned server dies."},
+  {"q":"Which one hides your backend servers' IPs and terminates TLS for them?","options":["Forward proxy","Reverse proxy","DNS resolver"],"answer":1,"why":"A reverse proxy works on behalf of servers. A forward proxy works on behalf of clients and hides them instead."},
+  {"q":"An L4 load balancer must route /search and /cart to different services. Can it?","options":["Yes, by reading the URL","No, it only sees IPs and ports"],"answer":1,"why":"Path based routing needs an L7 load balancer that terminates TLS and reads HTTP. L4 only sees transport level information."}
+ ]}
+</script></div>
+
+  <details class="qa"><summary>Your startup has 4 engineers and an unvalidated product. Monolith or microservices?</summary><div class="ans"><p>A modular monolith. You get the fastest iteration, simplest deployment, easy transactions and the lowest latency. Keep clean module boundaries so that if one area (say, video processing) later needs independent scaling or a separate team, you can extract it with the strangler fig pattern. Microservices at this stage would spend your scarce engineering time on infrastructure instead of product.</p></div></details>
+
+  <details class="qa"><summary>What is the difference between SOA and microservices?</summary><div class="ans"><p>Both decompose an application into services. Classic SOA services are coarse grained, often share databases, and communicate through a central smart Enterprise Service Bus, frequently with SOAP. Microservices are finer grained, each owns its own data, they are deployed independently by small teams, and they use lightweight protocols with "smart endpoints and dumb pipes". You can think of microservices as a stricter, more decentralised evolution of SOA.</p></div></details>
+
+  <details class="qa"><summary>Walk me through what happens when I type google.com into a browser.</summary><div class="ans"><p>Browser and OS caches are checked for the IP. On a miss, a recursive resolver queries a root server, then the .com TLD server, then Google's authoritative server, and caches the answer for its TTL. The browser opens a TCP connection to that IP on port 443 (three way handshake), performs a TLS handshake to verify the certificate and agree on keys, then sends an HTTP GET. The request probably hits a CDN edge or a load balancer, which routes it to an app server. The HTML comes back, the browser parses it, fetches CSS, JS and images, and renders the page.</p></div></details>
+
+  <details class="qa"><summary>Why would a video calling app use UDP instead of TCP?</summary><div class="ans"><p>Real time media cares about freshness more than completeness. With TCP, a single lost packet makes everything behind it wait for retransmission, causing freezes. With UDP, a lost packet is simply skipped, causing at most a tiny glitch, and there is no handshake or acknowledgement overhead. The application can add selective recovery (like forward error correction) where it actually matters.</p></div></details>
+
+  <details class="qa"><summary>Is PATCH idempotent? Is POST? How do you make a payment API safe to retry?</summary><div class="ans"><p>Neither is guaranteed to be idempotent. PATCH can be (setting a field) or not (incrementing a counter); POST typically creates a new resource each time. To make payments safe, require an Idempotency Key header generated by the client. The server stores the key with the outcome, atomically, before or alongside processing. A retry with the same key returns the stored result instead of charging again.</p></div></details>
+
+  <details class="qa"><summary>Offset or cursor pagination for a social media feed?</summary><div class="ans"><p>Cursor based. New posts are constantly being inserted, so offsets would produce duplicates or skipped items as pages shift, and deep offsets force the database to scan and discard many rows. A cursor (for example, "posts with timestamp and id less than the last one I saw") uses an index, stays fast at any depth, and is stable under inserts. The trade off is you cannot jump to an arbitrary page, which a feed does not need anyway.</p></div></details>
+
+  <details class="qa"><summary>Why are stateless servers easier to scale, and where does session data go?</summary><div class="ans"><p>Because any instance can handle any request, the load balancer can use simple algorithms, autoscaling just adds or removes boxes, and a crash loses nothing. Session state is moved out: into a shared store like Redis keyed by a session id cookie, into signed tokens like JWTs that the client carries, or into the database for durable data.</p></div></details>
+
+  <details class="qa"><summary>Design the delivery mechanism for live cricket scores to 10 million viewers. Which technique?</summary><div class="ans"><p>The data flows one way, server to client, so Server Sent Events fit well: simple HTTP, automatic reconnect, works through most proxies, and is cheaper to operate than WebSockets. Fan out through a pub/sub layer to many edge servers, each holding many SSE connections. If the app also needed users to send frequent messages (live chat during the match), WebSockets would make sense for that part. Short polling with CDN caching of a tiny JSON file every few seconds is also a valid, very cheap option if a few seconds of delay is acceptable.</p></div></details>
+
+  <details class="qa"><summary>How do two users on different WebSocket servers chat with each other?</summary><div class="ans"><p>Each chat server registers its connected users in a shared registry, such as Redis mapping user id to server id. When server 7 receives a message for user A, it looks up A's server and forwards the message, either directly via an internal RPC or by publishing to a channel or queue that server 3 subscribes to. If A is offline, the message is persisted and delivered later, possibly with a push notification.</p></div></details>
+
+  <details class="qa"><summary>When would you choose gRPC over REST?</summary><div class="ans"><p>For internal service to service communication where performance and strict contracts matter: Protobuf is compact and fast to parse, HTTP/2 multiplexing and streaming are built in, and generated clients prevent contract drift. For public or browser facing APIs, REST (or GraphQL) is usually better due to universal tooling, human readable JSON and easy HTTP caching.</p></div></details>
+
+  <details class="qa"><summary>What is the difference between a reverse proxy, a load balancer and an API gateway?</summary><div class="ans"><p>A reverse proxy sits in front of servers and forwards client requests to them, hiding the backends and often doing TLS termination and caching. A load balancer is a reverse proxy whose main job is distributing traffic across many instances with health checks. An API gateway is a reverse proxy specialised for APIs, adding auth, rate limiting, request transformation, aggregation and per client policies. In practice one product (nginx, Envoy) can play all three roles.</p></div></details>
+
+  <details class="qa"><summary>What is a "distributed monolith" and how do you avoid it?</summary><div class="ans"><p>It is a system split into services that still share a database, call each other synchronously in long chains, or must be deployed together. It has the network cost of microservices with the coupling of a monolith. Avoid it by drawing boundaries around business capabilities, giving each service its own data, preferring asynchronous events for cross service updates, and ensuring every service can be deployed independently.</p></div></details>
+</section>
+
+</main>
+</div>
+<script>
+(function () {
+  var V = window.SDViz;
+  if (!V) return;
+
+  function onVisible(root, fn) {
+    if ("IntersectionObserver" in window) {
+      var done = false;
+      var io = new IntersectionObserver(function (es) {
+        es.forEach(function (e) { if (e.isIntersecting && !done) { done = true; io.disconnect(); fn(); } });
+      }, { threshold: 0.3 });
+      io.observe(root);
+      return io;
+    }
+    fn();
+    return null;
+  }
+
+  /* ---------- 1. Encapsulation through the layers ---------- */
+  V.register("osilayers", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var scen = api.h("div", "vz-scen", root);
+    var stage = api.h("div", "vz-stage", root);
+    var svg = api.s("svg", { viewBox: "0 0 640 330", role: "img", "aria-label": "Encapsulation through network layers" }, stage);
+    var cap = api.h("div", "vz-caption", root);
+    var bar = api.h("div", "vz-controls", root);
+    var bPrev = api.h("button", "vz-btn", bar, "‹ Back");
+    var bPlay = api.h("button", "vz-btn vz-primary", bar, "▶ Play");
+    var bNext = api.h("button", "vz-btn", bar, "Step ›");
+    var dotsEl = api.h("div", "vz-dots", bar);
+    var L = [["L7 Application", "HTTP"], ["L4 Transport", "TCP, ports"], ["L3 Network", "IP addresses"], ["L2 Data link", "Ethernet, MAC"], ["L1 Physical", "signals on a wire"]];
+    function rowY(i) { return 52 + i * 56; }
+    api.text(svg, 95, 16, "Sender · your laptop", { "class": "vz-label", style: "fill:var(--ink)" });
+    api.text(svg, 545, 16, "Receiver · the server", { "class": "vz-label", style: "fill:var(--ink)" });
+    api.s("line", { x1: 172, x2: 468, y1: rowY(4), y2: rowY(4), "class": "vz-edge vz-dashed" }, svg);
+    api.text(svg, 320, rowY(4) + 34, "cable, fibre or radio between the two machines", { "class": "vz-sub", style: "fill:var(--muted)" });
+    var rows = { s: [], r: [] };
+    ["s", "r"].forEach(function (side) {
+      var cx = side === "s" ? 95 : 545;
+      L.forEach(function (l, i) {
+        var g = api.s("g", { "class": "vz-node", transform: "translate(" + cx + "," + rowY(i) + ")" }, svg);
+        api.applyTone(g, "muted");
+        api.s("rect", { x: -75, y: -21, width: 150, height: 42, rx: 9, "class": "vz-body" }, g);
+        api.text(g, 0, -7, l[0], { "class": "vz-label" });
+        api.text(g, 0, 10, l[1], { "class": "vz-sub" });
+        rows[side].push(g);
+      });
+    });
+    var pg = api.s("g", null, svg);
+    var SEG = {
+      eth: { w: 44, t: "ETH", tone: "amber" }, ip: { w: 50, t: "IP", tone: "blue" },
+      tcp: { w: 52, t: "TCP", tone: "green" }, data: { w: 88, t: "GET /cart", tone: "brand" }, fcs: { w: 36, t: "FCS", tone: "amber" }
+    };
+    var ALL = ["eth", "ip", "tcp", "data", "fcs"];
+    var steps = [
+      { side: "s", row: 0, segs: ["data"], pdu: "data", cap: "Your browser writes an HTTP request, <b>GET /cart</b>. Up here it is just application data, and the app has no idea how it will travel." },
+      { side: "s", row: 1, segs: ["tcp", "data"], pdu: "segment", cap: "<b>Transport</b> wraps it in a TCP header: source port 51000, destination port <b>443</b>, plus sequence numbers for ordering. Now it is called a <b>segment</b>." },
+      { side: "s", row: 2, segs: ["ip", "tcp", "data"], pdu: "packet", cap: "<b>Network</b> adds an IP header: from 10.0.0.5 to 157.240.22.35. Routers read only this part to choose the next hop. Now it is a <b>packet</b>." },
+      { side: "s", row: 3, segs: ALL, pdu: "frame", cap: "<b>Data link</b> adds an Ethernet header with the MAC address of the next hop on this local network, and a checksum trailer (FCS). Now it is a <b>frame</b>." },
+      { side: "s", row: 4, segs: ALL, pdu: "bits", cap: "<b>Physical</b> turns the frame into voltage, light or radio. Every router along the way unwraps up to L3, picks a route, and wraps a fresh frame for the next link." },
+      { side: "r", row: 3, segs: ALL, pdu: "frame", cap: "At the server, the network card checks the MAC address and the checksum, then strips the Ethernet wrapper." },
+      { side: "r", row: 2, segs: ["ip", "tcp", "data"], pdu: "packet", cap: "IP confirms the packet is addressed to this machine and removes its header." },
+      { side: "r", row: 1, segs: ["tcp", "data"], pdu: "segment", cap: "TCP puts segments back in order, acknowledges them, and uses <b>port 443</b> to hand the bytes to the right process." },
+      { side: "r", row: 0, segs: ["data"], pdu: "data", cap: "The web server finally reads <b>GET /cart</b>. Each layer only ever talked to its matching layer on the other machine. That is encapsulation." }
+    ];
+    var views = [
+      { label: "Walk through the layers" },
+      { label: "What an L4 load balancer sees", segs: ALL, see: ["ip", "tcp"], rows: [1, 2], cap: "An <b>L4 load balancer</b> reads only IP addresses and TCP ports. The HTTP inside is a sealed box to it (often still encrypted), so it cannot route by URL, but it is extremely fast and works for any protocol." },
+      { label: "What an L7 load balancer sees", segs: ALL, see: ["ip", "tcp", "data"], rows: [0, 1, 2], cap: "An <b>L7 load balancer</b> terminates TLS and reads the HTTP request itself: path, headers, cookies. So it can send <code>/cart</code> to the cart service and <code>/search</code> to search, at the cost of more CPU per request." }
+    ];
+    var cur = -1, mode = 0, py = rowY(0), anim = null, timer = null, playing = false;
+    var dotEls = steps.map(function (st, i) {
+      var d = api.h("button", "vz-dot", dotsEl);
+      d.setAttribute("aria-label", "Step " + (i + 1));
+      d.onclick = function () { stop(); setMode(0); go(i); };
+      return d;
+    });
+    function drawPacket(segs, see, pdu) {
+      while (pg.firstChild) pg.removeChild(pg.firstChild);
+      var total = 0;
+      segs.forEach(function (k) { total += SEG[k].w; });
+      var x = 320 - total / 2;
+      segs.forEach(function (k) {
+        var sg = SEG[k];
+        var g = api.s("g", { "class": "vz-node" }, pg);
+        api.applyTone(g, sg.tone);
+        if (see && see.indexOf(k) < 0) g.classList.add("vz-dim");
+        if (see && see.indexOf(k) >= 0) g.classList.add("vz-hl");
+        api.s("rect", { x: x, y: -13, width: sg.w, height: 26, rx: 4, "class": "vz-body" }, g);
+        api.text(g, x + sg.w / 2, 1, sg.t, { "class": "vz-sub", style: "font-weight:700;opacity:1" });
+        x += sg.w;
+      });
+      api.text(pg, 320, -24, pdu, { "class": "vz-sub", style: "fill:var(--muted);font-weight:700;letter-spacing:.06em" });
+    }
+    function moveTo(y) {
+      if (anim) anim.cancel();
+      var from = py;
+      anim = api.animate(450, function (t) { py = from + (y - from) * t; pg.setAttribute("transform", "translate(0," + py + ")"); });
+    }
+    function lightRows(side, list, tone) {
+      ["s", "r"].forEach(function (sd) {
+        rows[sd].forEach(function (g, i) {
+          var on = (side === "both" || side === sd) && list.indexOf(i) >= 0;
+          api.applyTone(g, on ? tone : "muted");
+          g.classList.toggle("vz-hl", on);
+        });
+      });
+    }
+    function go(i) {
+      cur = i;
+      var st = steps[i];
+      drawPacket(st.segs, null, st.pdu);
+      moveTo(rowY(st.row));
+      lightRows(st.side, [st.row], st.side === "s" ? "brand" : "green");
+      cap.innerHTML = '<span class="vz-stepno">' + (i + 1) + "/" + steps.length + "</span>" + st.cap;
+      dotEls.forEach(function (d, j) { d.classList.toggle("on", j === i); d.classList.toggle("past", j < i); });
+    }
+    function setMode(m) {
+      mode = m;
+      Array.prototype.forEach.call(scen.children, function (c, j) { c.classList.toggle("on", j === m); });
+      if (m > 0) {
+        stop();
+        var v = views[m];
+        drawPacket(v.segs, v.see, "the frame as it arrives at the load balancer");
+        moveTo(rowY(2) + 28);
+        lightRows("both", v.rows, "blue");
+        cap.innerHTML = v.cap;
+        dotEls.forEach(function (d) { d.classList.remove("on", "past"); });
+      }
+    }
+    views.forEach(function (v, j) {
+      var b = api.h("button", "vz-chip" + (j === 0 ? " on" : ""), scen, v.label);
+      b.onclick = function () { setMode(j); if (j === 0) go(0); };
+    });
+    function stop() { playing = false; clearTimeout(timer); bPlay.innerHTML = "▶ Play"; }
+    function tick() { if (!playing) return; go((cur + 1) % steps.length); timer = setTimeout(tick, 2600); }
+    function play() { if (mode !== 0) setMode(0); playing = true; bPlay.innerHTML = "❚❚ Pause"; tick(); }
+    bPlay.onclick = function () { if (playing) stop(); else play(); };
+    bNext.onclick = function () { stop(); if (mode !== 0) setMode(0); go((cur + 1) % steps.length); };
+    bPrev.onclick = function () { stop(); if (mode !== 0) setMode(0); go(cur <= 0 ? steps.length - 1 : cur - 1); };
+    go(0);
+    var io = onVisible(root, function () { if (!api.reduceMotion && cur === 0 && mode === 0) { playing = true; bPlay.innerHTML = "❚❚ Pause"; timer = setTimeout(tick, 2600); } });
+    return { destroy: function () { stop(); if (anim) anim.cancel(); if (io) io.disconnect(); } };
+  });
+
+  /* ---------- 2. TCP vs UDP under packet loss ---------- */
+  V.register("tcpudp", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var ctl = api.h("div", "vz-controls", root);
+    api.h("span", "vz-in-l", ctl, "Packet loss");
+    var rng = api.h("input", "", ctl);
+    rng.type = "range"; rng.min = 0; rng.max = 50; rng.step = 5; rng.value = 20;
+    rng.style.accentColor = "var(--brand)";
+    rng.setAttribute("aria-label", "Packet loss percent");
+    var rv = api.h("span", "vz-in-v", ctl, "20%");
+    var bGo = api.h("button", "vz-btn vz-primary", ctl, "▶ Send 8 packets");
+    var stage = api.h("div", "vz-stage", root);
+    var svg = api.s("svg", { viewBox: "0 0 640 330", role: "img", "aria-label": "TCP and UDP sending the same packets over a lossy network" }, stage);
+    var cap = api.h("div", "vz-caption", root);
+    var N = 8, T = 1000, GAP = 280, ONEWAY = 50;
+    var lanes = [{ id: "tcp", y0: 8, name: "TCP · handshake, ACKs, retransmits, in order", tone: "green" }, { id: "udp", y0: 172, name: "UDP · fire and forget", tone: "blue" }];
+    var L = {};
+    lanes.forEach(function (ln) {
+      var y = ln.y0;
+      api.text(svg, 320, y + 10, ln.name, { "class": "vz-label", style: "fill:var(--ink)" });
+      [[20, "Sender"], [536, "Receiver"]].forEach(function (b) {
+        var g = api.s("g", { "class": "vz-node" }, svg);
+        api.applyTone(g, ln.tone);
+        api.s("rect", { x: b[0], y: y + 24, width: 84, height: 44, rx: 9, "class": "vz-body" }, g);
+        api.text(g, b[0] + 42, y + 46, b[1], { "class": "vz-label" });
+      });
+      api.s("line", { x1: 110, x2: 530, y1: y + 46, y2: y + 46, "class": "vz-edge vz-dashed" }, svg);
+      api.text(svg, 140, y + 104, "app gets", { "class": "vz-sub", style: "fill:var(--muted);font-weight:700", "text-anchor": "end" });
+      var slots = [];
+      for (var i = 0; i < N; i++) {
+        var g = api.s("g", { "class": "vz-node" }, svg);
+        api.applyTone(g, "muted");
+        api.s("rect", { x: 152 + i * 44, y: y + 92, width: 36, height: 24, rx: 5, "class": "vz-body" }, g);
+        var t = api.text(g, 170 + i * 44, y + 104, String(i + 1), { "class": "vz-sub", style: "font-weight:700;opacity:1" });
+        slots.push({ g: g, t: t, st: "" });
+      }
+      L[ln.id] = { y: y + 46, slots: slots, fl: api.s("g", null, svg) };
+    });
+    var raf = null, flights = [], plan = null, t0 = 0, first = true;
+    rng.oninput = function () { rv.innerHTML = rng.value + "%"; };
+    function mkFlight(lane, start, lost, label, tone, back) {
+      var g = api.s("g", { "class": "vz-packet" }, L[lane].fl);
+      api.applyTone(g, tone);
+      api.s("circle", { r: 11 }, g);
+      api.text(g, 0, 1, label, { "class": "vz-plabel" });
+      g.style.display = "none";
+      var x = api.s("text", { x: 320, y: L[lane].y - 16, "text-anchor": "middle", style: "fill:var(--red);font-weight:800;font-size:16px;display:none" }, L[lane].fl);
+      x.textContent = "✕";
+      flights.push({ lane: lane, start: start, lost: lost, g: g, x: x, back: !!back });
+    }
+    function build() {
+      flights = [];
+      lanes.forEach(function (ln) { var f = L[ln.id].fl; while (f.firstChild) f.removeChild(f.firstChild); L[ln.id].slots.forEach(function (s) { s.st = ""; }); });
+      var p = +rng.value / 100, lostFirst = [], i;
+      for (i = 0; i < N; i++) lostFirst.push(first ? (p > 0 && (i === 2 || (p >= 0.2 && i === 5))) : Math.random() < p);
+      first = false;
+      var udpArr = [], tcpArr = [], tcpDel = [], retx = 0, lost = 0;
+      for (i = 0; i < N; i++) {
+        var s0 = i * GAP;
+        mkFlight("udp", s0, lostFirst[i], String(i + 1), "blue");
+        udpArr.push(lostFirst[i] ? null : s0 + T);
+        if (lostFirst[i]) lost++;
+      }
+      mkFlight("tcp", 0, false, "SYN", "muted");
+      mkFlight("tcp", T, false, "S/A", "muted", true);
+      var base = 2 * T;
+      for (i = 0; i < N; i++) {
+        var s = base + i * GAP, isLost = lostFirst[i], tries = 0;
+        mkFlight("tcp", s, isLost, String(i + 1), "green");
+        while (isLost && tries < 3) {
+          tries++; retx++;
+          s = s + 2 * T;
+          isLost = tries < 3 && Math.random() < p;
+          mkFlight("tcp", s, isLost, String(i + 1), "amber");
+        }
+        tcpArr.push(s + T);
+        tcpDel.push(Math.max(s + T, i ? tcpDel[i - 1] : 0));
+      }
+      var udpEnd = 0; udpArr.forEach(function (a) { if (a && a > udpEnd) udpEnd = a; });
+      if (!udpEnd) udpEnd = (N - 1) * GAP + T;
+      plan = { udpArr: udpArr, tcpArr: tcpArr, tcpDel: tcpDel, retx: retx, lost: lost, end: Math.max(tcpDel[N - 1], udpEnd) + 400, tcpEnd: tcpDel[N - 1], udpEnd: udpEnd };
+    }
+    function setSlot(s, st) {
+      if (s.st === st) return;
+      s.st = st;
+      api.applyTone(s.g, st === "ok" ? "green" : st === "wait" ? "amber" : st === "gone" ? "red" : "muted");
+      s.g.classList.toggle("vz-hl", st === "wait");
+    }
+    function frameAt(now) {
+      flights.forEach(function (f) {
+        var p = (now - f.start) / T;
+        if (p < 0 || p >= 1 || (f.lost && p >= 0.5)) {
+          f.g.style.display = "none";
+          f.x.style.display = f.lost && p >= 0.5 && p < 1.2 ? "" : "none";
+          return;
+        }
+        f.g.style.display = "";
+        var x = f.back ? 530 - 420 * p : 110 + 420 * p;
+        f.g.setAttribute("transform", "translate(" + x.toFixed(1) + "," + L[f.lane].y + ")");
+      });
+      for (var i = 0; i < N; i++) {
+        var u = plan.udpArr[i];
+        setSlot(L.udp.slots[i], u !== null && now >= u ? "ok" : (u === null && now >= plan.udpEnd ? "gone" : ""));
+        setSlot(L.tcp.slots[i], now >= plan.tcpDel[i] ? "ok" : now >= plan.tcpArr[i] ? "wait" : "");
+      }
+      if (now < plan.tcpEnd && now > 2 * T) cap.innerHTML = "Amber slots on the TCP side arrived but are <b>held back</b>: TCP will not hand packet 4 to the app until a missing packet 3 is retransmitted. That stall is <b>head of line blocking</b>.";
+    }
+    function ms(v) { return Math.round(v / T * ONEWAY) + " ms"; }
+    function summary() {
+      var got = N - plan.lost;
+      cap.innerHTML = "Assuming 50 ms one way latency. <b>TCP</b>: all 8 packets reached the app, in order, after " + ms(plan.tcpEnd) + " (one round trip of handshake first, then " + plan.retx + " retransmit" + (plan.retx === 1 ? "" : "s") + "). <b>UDP</b>: " + got + " of 8 arrived by " + ms(plan.udpEnd) + " and " + plan.lost + " vanished for good. For a video call, UDP's gaps are a tiny glitch; TCP's waiting is a freeze.";
+    }
+    function run() {
+      if (raf) cancelAnimationFrame(raf);
+      build();
+      cap.innerHTML = "TCP first spends a round trip on the handshake (SYN, SYN ACK). UDP starts sending immediately.";
+      if (api.reduceMotion) { frameAt(plan.end); summary(); return; }
+      t0 = performance.now();
+      function f(ts) {
+        var now = (ts - t0);
+        frameAt(now);
+        if (now < plan.end) raf = requestAnimationFrame(f); else { raf = null; summary(); }
+      }
+      raf = requestAnimationFrame(f);
+    }
+    bGo.onclick = run;
+    build(); frameAt(0);
+    cap.innerHTML = "Both protocols send the same 8 packets over the same lossy network. Press send, then drag the loss slider and try again.";
+    var io = onVisible(root, run);
+    return { destroy: function () { if (raf) cancelAnimationFrame(raf); if (io) io.disconnect(); } };
+  });
+
+  /* ---------- 3. HTTP/1.1 vs HTTP/2 vs HTTP/3 page load ---------- */
+  V.register("httpversions", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var box = api.h("div", "vz-calc", root);
+    var ins = api.h("div", "vz-inputs", box);
+    function slider(label, min, max, step, val, fmt) {
+      var row = api.h("div", "vz-in", ins);
+      api.h("span", "vz-in-l", row, label);
+      var r = api.h("input", "", row);
+      r.type = "range"; r.min = min; r.max = max; r.step = step; r.value = val;
+      r.setAttribute("aria-label", label);
+      var v = api.h("span", "vz-in-v", row, fmt(val));
+      r.oninput = function () { v.innerHTML = fmt(+r.value); draw(true); };
+      return r;
+    }
+    var rN = slider("Files the page needs", 3, 12, 1, 8, function (v) { return v + " files"; });
+    var rR = slider("Round trip time", 20, 300, 10, 100, function (v) { return v + " ms"; });
+    var scen = api.h("div", "vz-scen", root);
+    scen.style.padding = "0 12px 6px";
+    var drop = false;
+    var cA = api.h("button", "vz-chip on", scen, "Clean network");
+    var cB = api.h("button", "vz-chip", scen, "Lose one packet");
+    cA.onclick = function () { drop = false; cA.classList.add("on"); cB.classList.remove("on"); draw(false); };
+    cB.onclick = function () { drop = true; cB.classList.add("on"); cA.classList.remove("on"); draw(false); };
+    var stage = api.h("div", "vz-stage", root);
+    var svg = api.s("svg", { viewBox: "0 0 640 300", role: "img", "aria-label": "Page load timeline per HTTP version" }, stage);
+    var cap = api.h("div", "vz-caption", root);
+    var D = 0.3, anim = null;
+    function model(n) {
+      var out = [], i, extra = [0, 0, 0, 0, 0, 0];
+      var h1 = [];
+      for (i = 0; i < n; i++) {
+        var c = i % 6, k = Math.floor(i / 6), segs = [];
+        if (k === 0) segs.push([0, 2, "setup"]);
+        var s = 2 + k * (1 + D) + extra[c];
+        segs.push([s, s + 1 + D, "req"]);
+        if (drop && i === 1) { segs.push([s + 1 + D, s + 2 + D, "stall"]); extra[c] += 1; }
+        h1.push(segs);
+      }
+      out.push({ name: "HTTP/1.1", sub: "up to 6 TCP connections", tone: "amber", rows: h1 });
+      var h2 = [];
+      for (i = 0; i < n; i++) {
+        var s2 = 2 + i * 0.04, sg = [];
+        if (i === 0) sg.push([0, 2, "setup"]);
+        sg.push([s2, s2 + 1 + D, "req"]);
+        if (drop) sg.push([s2 + 1 + D, s2 + 2 + D, "stall"]);
+        h2.push(sg);
+      }
+      out.push({ name: "HTTP/2", sub: "1 TCP connection, multiplexed", tone: "brand", rows: h2 });
+      var h3 = [];
+      for (i = 0; i < n; i++) {
+        var s3 = 1 + i * 0.04, sq = [];
+        if (i === 0) sq.push([0, 1, "setup"]);
+        sq.push([s3, s3 + 1 + D, "req"]);
+        if (drop && i === 1) sq.push([s3 + 1 + D, s3 + 2 + D, "stall"]);
+        h3.push(sq);
+      }
+      out.push({ name: "HTTP/3", sub: "QUIC over UDP", tone: "green", rows: h3 });
+      out.forEach(function (v) { v.end = 0; v.rows.forEach(function (r) { r.forEach(function (sg) { if (sg[1] > v.end) v.end = sg[1]; }); }); });
+      return out;
+    }
+    function draw(instant) {
+      if (anim) anim.cancel();
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+      var n = +rN.value, rtt = +rR.value, M = model(n);
+      var maxT = 0; M.forEach(function (v) { if (v.end > maxT) maxT = v.end; });
+      maxT = Math.ceil(maxT + 0.2);
+      var x0 = 150, x1 = 600, sc = (x1 - x0) / maxT, rowH = 9, y = 8, bars = [];
+      M.forEach(function (v) {
+        var g = api.s("g", { "class": "vz-node" }, svg);
+        api.applyTone(g, v.tone);
+        api.text(g, 10, y + 12, v.name, { "class": "vz-label", "text-anchor": "start" });
+        api.text(g, 10, y + 28, v.sub, { "class": "vz-sub", "text-anchor": "start" });
+        api.text(g, 630, y + 8, "page ready ≈ " + Math.round(v.end * rtt) + " ms", { "class": "vz-label", "text-anchor": "end" });
+        var yy = y + 18;
+        v.rows.forEach(function (r) {
+          r.forEach(function (sg) {
+            var tn = sg[2] === "setup" ? "muted" : sg[2] === "stall" ? "red" : v.tone;
+            var rg = api.s("g", { "class": "vz-node" }, svg);
+            api.applyTone(rg, tn);
+            var rect = api.s("rect", { x: x0 + sg[0] * sc, y: yy, width: 0, height: rowH - 2, rx: 2, "class": "vz-body", style: "stroke-width:1" }, rg);
+            bars.push({ el: rect, a: sg[0], b: sg[1] });
+          });
+          yy += rowH;
+        });
+        y = yy + 16;
+      });
+      api.s("line", { x1: x0, x2: x1, y1: y - 6, y2: y - 6, "class": "vz-edge" }, svg);
+      for (var k = 0; k <= maxT; k++) {
+        api.s("line", { x1: x0 + k * sc, x2: x0 + k * sc, y1: 10, y2: y - 6, style: "stroke:var(--line);stroke-width:1" }, svg).parentNode.insertBefore(svg.lastChild, svg.firstChild);
+        api.text(svg, x0 + k * sc, y + 6, (k * rtt) + " ms", { "class": "vz-sub", style: "fill:var(--muted)" });
+      }
+      svg.setAttribute("viewBox", "0 0 640 " + (y + 16));
+      function paint(tt) { var now = tt * maxT; bars.forEach(function (b) { var e = Math.min(b.b, Math.max(b.a, now)); b.el.setAttribute("width", Math.max(0, (e - b.a) * sc).toFixed(1)); }); }
+      if (instant || api.reduceMotion) paint(1); else anim = api.animate(1600, paint);
+      var t1 = Math.round(M[0].end * rtt), t2 = Math.round(M[1].end * rtt), t3 = Math.round(M[2].end * rtt);
+      cap.innerHTML = (drop
+        ? "One packet of file 2 is lost. <b>HTTP/1.1</b> stalls only the connection carrying it. <b>HTTP/2</b> stalls <b>every</b> stream, because TCP refuses to deliver anything past the gap (TCP head of line blocking), so it can even lose to HTTP/1.1. <b>HTTP/3</b> stalls only file 2: QUIC streams are independent."
+        : "Grey is connection setup: TCP plus TLS 1.3 costs 2 round trips, QUIC combines them into 1. HTTP/1.1 can only fetch one file at a time per connection, so beyond 6 files it queues. HTTP/2 and HTTP/3 send every request at once on one connection.")
+        + " Here: " + t1 + " ms vs " + t2 + " ms vs " + t3 + " ms.";
+    }
+    draw(true);
+    var io = onVisible(root, function () { draw(false); });
+    return { destroy: function () { if (anim) anim.cancel(); if (io) io.disconnect(); } };
+  });
+
+  /* ---------- 4. Recap quiz ---------- */
+  V.register("pickquiz", function (root, o, api) {
+    api.frame(root, o, "custom");
+    var qs = o.questions || [];
+    var qEl = api.h("div", "vz-caption", root);
+    qEl.style.borderTop = "0";
+    qEl.style.fontWeight = "700";
+    var opts = api.h("div", "vz-scen", root);
+    opts.style.padding = "0 12px 10px";
+    var fb = api.h("div", "vz-caption", root);
+    var bar = api.h("div", "vz-controls", root);
+    var bNext = api.h("button", "vz-btn vz-primary", bar, "Next question ›");
+    var bRe = api.h("button", "vz-btn", bar, "↺ Start over");
+    var score = api.h("span", "vz-hint", bar, "");
+    score.style.marginLeft = "auto";
+    var i = 0, right = 0, answered = 0, locked = false;
+    function show() {
+      var q = qs[i];
+      locked = false;
+      qEl.innerHTML = '<span class="vz-stepno">' + (i + 1) + "/" + qs.length + "</span>" + q.q;
+      opts.innerHTML = "";
+      fb.innerHTML = "Pick the option you would say in the interview.";
+      q.options.forEach(function (op, k) {
+        var b = api.h("button", "vz-chip", opts, op);
+        b.onclick = function () {
+          if (locked) return;
+          locked = true; answered++;
+          var ok = k === q.answer;
+          if (ok) right++;
+          Array.prototype.forEach.call(opts.children, function (c, j) {
+            if (j === q.answer) { c.classList.add("on"); c.style.background = "var(--green)"; c.style.borderColor = "var(--green)"; c.style.color = "#fff"; }
+            else if (j === k) { c.style.borderColor = "var(--red)"; c.style.color = "var(--red)"; }
+          });
+          fb.innerHTML = (ok ? "<b>Yes.</b> " : "<b>Not quite.</b> ") + q.why;
+          score.innerHTML = right + " of " + answered + " right";
+        };
+      });
+    }
+    bNext.onclick = function () { i = (i + 1) % qs.length; show(); };
+    bRe.onclick = function () { i = 0; right = 0; answered = 0; score.innerHTML = ""; show(); };
+    if (qs.length) show();
+    return { destroy: function () {} };
+  });
+})();
+</script>
+<script src="assets/app.js"></script>
+</body>
+</html>

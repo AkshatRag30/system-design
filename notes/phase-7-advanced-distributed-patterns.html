@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phase 7 · Advanced Distributed Patterns</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/viz.js"></script>
+</head>
+<body data-phase="7">
+<div class="layout">
+<nav class="toc"></nav>
+<main>
+
+<div class="hero">
+  <div class="kicker">Phase 7 of 9 · Advanced to Expert</div>
+  <h1>Advanced Distributed Patterns</h1>
+  <p>This phase is the toolbox that separates a good answer from a staff level one. Time and ordering, unique ids, failure detection, consensus, locks, distributed transactions, clever probabilistic structures, geospatial indexes, resilience, observability and security. Each one is a building block you will drop into designs in Phases 8 and 9.</p>
+  <div class="meta"><span>~65 min read</span><span>13 topics</span><span>Raft</span><span>Sagas</span><span>Bloom filters</span><span>Circuit breakers</span></div>
+</div>
+
+<section class="topic" id="time-ordering">
+  <h2>Time and ordering: why clocks lie</h2>
+  <p class="sub">In a distributed system, "which happened first?" is a genuinely hard question.</p>
+
+  <p>Imagine two friends in different cities writing in a shared diary, each using their own wristwatch. One watch runs two minutes fast. Sorting the diary entries by watch time will put some events in the wrong order. Servers have exactly this problem. Every machine has its own quartz clock, and they drift apart, a little every day.</p>
+
+  <h3>Physical clocks and their problems</h3>
+  <ul>
+    <li><strong>Clock skew:</strong> the difference between two machines' clocks at the same moment.</li>
+    <li><strong>Clock drift:</strong> the rate at which a clock gains or loses time.</li>
+    <li><strong>NTP (Network Time Protocol)</strong> syncs clocks with time servers, typically to within a few milliseconds on a good network, but it can jump a clock backwards when correcting.</li>
+    <li><strong>Leap seconds and VM pauses</strong> add more surprises. A paused virtual machine wakes up thinking no time passed.</li>
+  </ul>
+
+  <div class="callout warn"><strong>Common mistake</strong>
+    <p>Using wall clock timestamps to decide which write wins ("last write wins") across machines. If a server's clock is 3 seconds fast, its older write can silently overwrite a newer one. For measuring durations on one machine, use a <em>monotonic clock</em>, which never jumps backwards.</p>
+  </div>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Last write wins with a skewed clock","hint":"Pick a scenario, then play or step",
+"width":640,"height":290,
+"nodes":[
+ {"id":"alice","shape":"user","x":60,"y":70,"label":"Alice"},
+ {"id":"bob","shape":"user","x":60,"y":200,"label":"Bob"},
+ {"id":"ra","x":230,"y":80,"label":"Replica A","sub":"clock in sync","tone":"blue","w":130,"h":54},
+ {"id":"rb","x":230,"y":210,"label":"Replica B","sub":"clock in sync","tone":"blue","w":130,"h":54},
+ {"id":"seq","x":400,"y":145,"label":"Key owner","sub":"next seq 7","tone":"green","w":120,"h":54,"hidden":true},
+ {"id":"m","shape":"db","x":560,"y":145,"label":"Stored x","sub":"x = ?","tone":"amber","w":120,"h":70}
+],
+"edges":[
+ {"from":"alice","to":"ra"},{"from":"bob","to":"rb"},
+ {"from":"ra","to":"m"},{"from":"rb","to":"m"},
+ {"from":"ra","to":"seq","hidden":true},{"from":"rb","to":"seq","hidden":true},{"from":"seq","to":"m","hidden":true}
+],
+"scenarios":[
+ {"label":"Clocks in sync","steps":[
+  {"caption":"At real time 12:00:00 Alice writes <b>x = 1</b>. Replica A stamps it 12:00:00.","packets":[{"from":"alice","to":"ra","label":"x=1"},{"from":"ra","to":"m","label":"x=1 @00","delay":1000}],"then":{"m":{"sub":"x = 1 (12:00:00)"}}},
+  {"caption":"One second later Bob writes <b>x = 2</b>. Replica B stamps it 12:00:01.","packets":[{"from":"bob","to":"rb","label":"x=2"},{"from":"rb","to":"m","label":"x=2 @01","delay":1000}],"then":{"m":{"sub":"x = 2 (12:00:01)"}}},
+  {"caption":"Last write wins keeps the larger stamp. 12:00:01 is later, so <b>x = 2</b> survives. Correct, but only because both clocks agree.","set":{"m":{"tone":"green","hl":true,"badge":"correct"}}}
+ ]},
+ {"label":"Replica A runs 3 s fast","steps":[
+  {"caption":"Replica A's quartz clock has drifted and now reads <b>3 seconds ahead</b>. Nothing alerts on this; NTP simply has not corrected it yet.","set":{"ra":{"sub":"clock 3 s fast","tone":"red","badge":"skewed"}}},
+  {"caption":"At real time 12:00:00 Alice writes <b>x = 1</b>, but Replica A stamps it <b>12:00:03</b>.","packets":[{"from":"alice","to":"ra","label":"x=1"},{"from":"ra","to":"m","label":"x=1 @03","delay":1000}],"then":{"m":{"sub":"x = 1 (12:00:03)"}}},
+  {"caption":"At real time 12:00:01 Bob writes <b>x = 2</b>. Replica B's honest clock stamps it 12:00:01.","packets":[{"from":"bob","to":"rb","label":"x=2"},{"from":"rb","to":"m","label":"x=2 @01","delay":1000}]},
+  {"caption":"Bob's write really happened later, yet 12:00:01 is smaller than 12:00:03, so last write wins <b>silently throws away x = 2</b>. No error, no log line, just lost data.","set":{"m":{"tone":"red","hl":true,"badge":"x=2 lost","badgeTone":"red"}}}
+ ]},
+ {"label":"Fix: one owner hands out sequence numbers","steps":[
+  {"caption":"Same skewed Replica A, but now every write for key x goes through one <b>key owner</b> that hands out increasing sequence numbers. Wall clocks no longer matter.","set":{"ra":{"sub":"clock 3 s fast","tone":"red","badge":"skewed"},"seq":{"hidden":false}},"edgeSet":{"ra>m":{"hidden":true},"rb>m":{"hidden":true},"ra>seq":{"hidden":false},"rb>seq":{"hidden":false},"seq>m":{"hidden":false}}},
+  {"caption":"Alice's write arrives first and gets <b>seq 7</b>.","packets":[{"from":"alice","to":"ra","label":"x=1"},{"from":"ra","to":"seq","label":"x=1","delay":1000},{"from":"seq","to":"m","label":"x=1 #7","delay":2000}],"then":{"seq":{"sub":"next seq 8"},"m":{"sub":"x = 1 (seq 7)"}}},
+  {"caption":"Bob's write arrives second and gets <b>seq 8</b>, so x = 2 wins no matter what any wall clock says. Vector clocks are the other fix: they would flag these two writes as concurrent instead of guessing.","packets":[{"from":"bob","to":"rb","label":"x=2"},{"from":"rb","to":"seq","label":"x=2","delay":1000},{"from":"seq","to":"m","label":"x=2 #8","delay":2000}],"then":{"seq":{"sub":"next seq 9"},"m":{"sub":"x = 2 (seq 8)","tone":"green","hl":true,"badge":"correct"}}}
+ ]}
+]}
+</script></div>
+
+  <h3>Logical clocks</h3>
+  <div class="grid2">
+    <div class="card"><h4>Lamport clock</h4><p>Each process keeps a counter. Increment it on every event; send it with every message; on receive, set your counter to max(yours, received) + 1. If A caused B, then A's number is smaller. The reverse is not guaranteed, so it cannot detect concurrent events.</p></div>
+    <div class="card"><h4>Vector clock</h4><p>Each process keeps a list of counters, one per process. Comparing two vectors tells you if one happened before the other or if they were <strong>concurrent</strong>. Amazon's original Dynamo used them to detect conflicting writes and hand both versions back to the app.</p></div>
+    <div class="card"><h4>Hybrid logical clock</h4><p>Combines physical time with a logical counter, so timestamps stay close to real time but still respect causality. Used by CockroachDB and YugabyteDB.</p></div>
+    <div class="card"><h4>TrueTime</h4><p>Google Spanner uses GPS and atomic clocks to give a time <em>interval</em> with bounded uncertainty, then waits out that uncertainty before committing. That is how it offers global strong consistency.</p></div>
+  </div>
+
+  <div class="viz" data-viz="vclock"><script type="application/json">
+{"title":"Logical clocks playground","hint":"Send messages, then click two events to compare"}
+</script></div>
+
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>When your design needs message ordering (like the chat app in your notes), say "I will not rely on server wall clocks across machines. I will order messages per conversation using a sequence number or a time sortable id generated in one place per conversation." That neatly sidesteps clock skew.</p>
+  </div>
+</section>
+
+<section class="topic" id="unique-ids">
+  <h2>Generating unique ids at scale</h2>
+  <p class="sub">"Creating a unique ID is itself a problem statement." You wrote it, and you were right.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>In the chat application you needed a message id that is <strong>unique</strong> and <strong>chronologically sorted</strong> based on time. You noted RDBMS like MySQL can generate ids in sequence, but since data is huge and NoSQL is used, that is not valid. So an <strong>ID Generator Service</strong> is needed, and you proposed: Process ID (16 bits) + MAC Address (16 bits) + Time Stamp (16 bits) + Random number (16 bits) = 64 bits.</p>
+  </div>
+
+  <table>
+    <thead><tr><th>Approach</th><th>Unique?</th><th>Sortable by time?</th><th>Size</th><th>Trade offs</th></tr></thead>
+    <tbody>
+      <tr><td>Database auto increment</td><td>Yes, on one DB</td><td>Yes</td><td>64 bit</td><td>Single point of failure and bottleneck; breaks with sharding unless you use offsets like odd/even per server</td></tr>
+      <tr><td>Ticket server (Flickr)</td><td>Yes</td><td>Roughly</td><td>64 bit</td><td>A dedicated DB hands out ids; simple, but a central dependency. Fetching ranges in blocks reduces load.</td></tr>
+      <tr><td>UUID v4</td><td>Practically yes</td><td>No (random)</td><td>128 bit</td><td>No coordination at all, but large, and random keys fragment B tree indexes</td></tr>
+      <tr><td>UUID v7 / ULID</td><td>Practically yes</td><td>Yes (ms timestamp prefix)</td><td>128 bit</td><td>No coordination and index friendly. A great modern default.</td></tr>
+      <tr><td>Snowflake</td><td>Yes</td><td>Yes</td><td>64 bit</td><td>Needs unique machine ids and reasonably synced clocks</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Twitter Snowflake, the standard answer</h3>
+  <div class="viz" data-viz="snowflake"><script type="application/json">
+{"title":"Snowflake id bit builder","hint":"Generate ids, change the machine, break the clock"}
+</script></div>
+  <p>Each generator produces up to about 4 million ids per second, with no coordination at request time. If the sequence runs out within one millisecond, the generator waits for the next millisecond. If the clock moves backwards, it must refuse to issue ids until time catches up, otherwise duplicates appear.</p>
+
+  <div class="callout fix"><strong>Correction to your notes</strong>
+    <p>Your design has the right ingredients (time for ordering, machine identity, randomness for uniqueness), but the proportions break it. A <strong>16 bit timestamp</strong> only counts to 65,536: in milliseconds that wraps around after about 65 seconds, so ids stop being time sortable almost immediately. Putting the timestamp <em>first</em> and giving it about 41 bits fixes both problems. Also, random bits give "probably unique", while a per machine sequence gives "guaranteed unique". Snowflake is exactly the polished version of your idea.</p>
+  </div>
+
+  <div class="callout info"><strong>Real world</strong>
+    <p>Twitter (Snowflake), Discord (Snowflake ids for every message), Instagram (a Postgres function combining time, shard id and sequence) and Sony (Sonyflake) all use this family of designs.</p>
+  </div>
+</section>
+
+<section class="topic" id="failure-detection">
+  <h2>Failure detection: heartbeats, health checks and gossip</h2>
+  <p class="sub">You cannot tell a dead server from a slow one. You can only make good guesses.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>You wrote that a <strong>heartbeat</strong> test is used to see if a server is alive or not. In a distributed system, a <strong>health server</strong> is used to keep a check on the health of other systems, and it might give stale information. For the chat app, the Online Status Service checks active socket connections and sets an online/offline flag in persistent storage.</p>
+  </div>
+
+  <h3>Heartbeats</h3>
+  <p>Every node sends a small "I am alive" message every few seconds to a monitor or to its peers. If several heartbeats are missed, the node is suspected dead. The tension is in the timeout: too short and you get false alarms during a GC pause, too long and you take ages to notice a real crash.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Heartbeats and the timeout dilemma","hint":"Pick a scenario","width":640,"height":270,
+"nodes":[
+ {"id":"mon","x":320,"y":55,"label":"Monitor","sub":"dead after 3 missed","tone":"blue","w":160,"h":54},
+ {"id":"n1","x":130,"y":205,"label":"Node 1","sub":"alive","tone":"green","h":54},
+ {"id":"n2","x":320,"y":205,"label":"Node 2","sub":"alive","tone":"green","h":54},
+ {"id":"n3","x":510,"y":205,"label":"Node 3","sub":"alive","tone":"green","h":54}
+],
+"edges":[{"from":"n1","to":"mon"},{"from":"n2","to":"mon"},{"from":"n3","to":"mon"}],
+"scenarios":[
+ {"label":"All healthy","steps":[
+  {"caption":"Every second each node sends a tiny <b>I am alive</b> message to the monitor.","packets":[{"from":"n1","to":"mon","label":"beat","tone":"green"},{"from":"n2","to":"mon","label":"beat","tone":"green","delay":150},{"from":"n3","to":"mon","label":"beat","tone":"green","delay":300}]},
+  {"caption":"Each beat that lands resets that node's missed counter. Nobody is suspected.","set":{"mon":{"badge":"all alive","badgeTone":"green"}},"packets":[{"from":"n1","to":"mon","label":"beat","tone":"green"},{"from":"n2","to":"mon","label":"beat","tone":"green","delay":150},{"from":"n3","to":"mon","label":"beat","tone":"green","delay":300}]}
+ ]},
+ {"label":"Node 3 crashes","steps":[
+  {"caption":"Node 3 crashes hard. Nodes 1 and 2 keep beating.","set":{"n3":{"down":true,"sub":"crashed"}},"packets":[{"from":"n1","to":"mon","label":"beat","tone":"green"},{"from":"n2","to":"mon","label":"beat","tone":"green","delay":150}]},
+  {"caption":"One beat missed from node 3. It could just be a slow network, so no action yet.","set":{"mon":{"badge":"n3 missed 1","badgeTone":"amber"}},"packets":[{"from":"n1","to":"mon","label":"beat","tone":"green"},{"from":"n2","to":"mon","label":"beat","tone":"green","delay":150}]},
+  {"caption":"Two missed. Suspicion grows.","set":{"mon":{"badge":"n3 missed 2","badgeTone":"amber"}},"packets":[{"from":"n1","to":"mon","label":"beat","tone":"green"},{"from":"n2","to":"mon","label":"beat","tone":"green","delay":150}]},
+  {"caption":"Three missed: the monitor declares node 3 <b>dead</b>, tells the load balancer to stop routing to it and asks the orchestrator for a replacement.","set":{"mon":{"badge":"n3 dead","badgeTone":"red","hl":true}},"packets":[{"from":"n1","to":"mon","label":"beat","tone":"green"},{"from":"n2","to":"mon","label":"beat","tone":"green","delay":150}]}
+ ]},
+ {"label":"Long GC pause (false alarm)","steps":[
+  {"caption":"Node 2 enters a 4 second garbage collection pause. It is alive, just frozen, so it cannot send beats.","set":{"n2":{"tone":"amber","sub":"GC pause","badge":"frozen"}},"packets":[{"from":"n1","to":"mon","label":"beat","tone":"green"},{"from":"n3","to":"mon","label":"beat","tone":"green","delay":150}]},
+  {"caption":"Missed one, missed two...","set":{"mon":{"badge":"n2 missed 2","badgeTone":"amber"}},"packets":[{"from":"n1","to":"mon","label":"beat","tone":"green"},{"from":"n3","to":"mon","label":"beat","tone":"green","delay":150}]},
+  {"caption":"Three missed, so the aggressive timeout declares node 2 <b>dead</b>. Traffic is moved away and a replacement may even be started.","set":{"mon":{"badge":"n2 dead?","badgeTone":"red"},"n2":{"dim":true}},"packets":[{"from":"n1","to":"mon","label":"beat","tone":"green"},{"from":"n3","to":"mon","label":"beat","tone":"green","delay":150}]},
+  {"caption":"The pause ends and node 2 beats again: a <b>false alarm</b>. A longer timeout or a phi accrual detector (which learns each node's normal jitter) avoids this, at the cost of noticing real crashes later.","set":{"n2":{"tone":"green","sub":"alive","badge":"","dim":false},"mon":{"badge":"false alarm","badgeTone":"amber"}},"packets":[{"from":"n1","to":"mon","label":"beat","tone":"green"},{"from":"n2","to":"mon","label":"beat","tone":"green","delay":150},{"from":"n3","to":"mon","label":"beat","tone":"green","delay":300}]}
+ ]}
+]}
+</script></div>
+
+  <h3>Health checks</h3>
+  <ul>
+    <li><strong>Liveness:</strong> is the process running at all? If not, restart it.</li>
+    <li><strong>Readiness:</strong> is it ready to take traffic (warmed cache, DB connected)? If not, the load balancer stops sending requests but does not kill it.</li>
+    <li><strong>Deep checks</strong> that test dependencies are useful but dangerous: if the shared database blips, every instance fails its check and the load balancer removes them all at once.</li>
+  </ul>
+
+  <h3>Gossip protocol</h3>
+  <p>Think of how a rumour spreads in an office: each person tells a few random colleagues, who tell a few more, and soon everyone knows. In gossip, each node periodically shares its view of the cluster (who is alive, with heartbeat counters) with a few random peers. Information reaches all N nodes in about log N rounds, with no central server. Cassandra, DynamoDB style stores, Consul (SWIM) and Redis Cluster all use gossip for membership and failure detection.</p>
+
+  <div class="viz" data-viz="flow"><script type="application/json">
+{"title":"Gossip spreading a rumour in rounds","width":640,"height":320,
+"intro":"Eight nodes, no central server. Press <b>Play</b> and watch one piece of news reach everyone.",
+"nodes":[
+ {"id":"n1","shape":"circle","x":320,"y":50,"label":"N1","tone":"muted"},
+ {"id":"n2","shape":"circle","x":401,"y":84,"label":"N2","tone":"muted"},
+ {"id":"n3","shape":"circle","x":435,"y":165,"label":"N3","tone":"muted"},
+ {"id":"n4","shape":"circle","x":401,"y":246,"label":"N4","tone":"muted"},
+ {"id":"n5","shape":"circle","x":320,"y":280,"label":"N5","tone":"muted"},
+ {"id":"n6","shape":"circle","x":239,"y":246,"label":"N6","tone":"muted"},
+ {"id":"n7","shape":"circle","x":205,"y":165,"label":"N7","tone":"muted"},
+ {"id":"n8","shape":"circle","x":239,"y":84,"label":"N8","tone":"muted"},
+ {"id":"info","shape":"text","x":320,"y":165,"label":"News: N3 is down","sub":"round 0"},
+ {"id":"tip","shape":"text","x":560,"y":40,"label":"green = knows","tone":"green"}
+],
+"edges":[],
+"steps":[
+ {"caption":"N1 notices that N3's heartbeat counter has stopped going up. Right now only N1 knows.","set":{"n3":{"down":true},"n1":{"tone":"green","hl":true},"info":{"sub":"round 0 · 1 of 7 alive nodes know"}}},
+ {"caption":"<b>Round 1:</b> N1 tells two random peers, N4 and N7.","set":{"info":{"sub":"round 1"}},"packets":[{"from":"n1","to":"n4","label":"N3 down","tone":"green","then":{"n4":{"tone":"green","hl":true}}},{"from":"n1","to":"n7","label":"N3 down","tone":"green","then":{"n7":{"tone":"green","hl":true}}}],"then":{"info":{"sub":"round 1 · 3 of 7 know"}}},
+ {"caption":"<b>Round 2:</b> everyone who knows picks a random peer. The news doubles.","set":{"info":{"sub":"round 2"}},"packets":[{"from":"n1","to":"n2","tone":"green","then":{"n2":{"tone":"green","hl":true}}},{"from":"n4","to":"n6","tone":"green","then":{"n6":{"tone":"green","hl":true}}},{"from":"n7","to":"n8","tone":"green","then":{"n8":{"tone":"green","hl":true}}}],"then":{"info":{"sub":"round 2 · 6 of 7 know"}}},
+ {"caption":"<b>Round 3:</b> all 7 live nodes know, after about log₂ N rounds. Some messages are redundant (N2 tells N4, who already knew). Gossip spends a little extra traffic to get robustness: no single node is critical.","set":{"info":{"sub":"round 3"}},"packets":[{"from":"n8","to":"n5","tone":"green","then":{"n5":{"tone":"green","hl":true}}},{"from":"n6","to":"n5","tone":"green"},{"from":"n2","to":"n4","tone":"muted"}],"then":{"info":{"sub":"round 3 · 7 of 7 know"}},"hold":3000}
+]}
+</script></div>
+
+  <div class="callout fix"><strong>Correction to your notes</strong>
+    <p>Earlier in your notes you wrote that "data communication occurs via Gossip Protocol". Gossip is mainly used to spread <em>cluster metadata</em> like membership and health. The actual data replication usually travels over other paths: leader to follower log shipping (MySQL, Postgres, Kafka), consensus (Raft in etcd), or coordinator driven quorum writes (Cassandra). Gossip shows up in data repair too, but it is not the general replication mechanism.</p>
+  </div>
+
+  <h3>Phi accrual failure detector</h3>
+  <p>Instead of a hard yes or no, Cassandra and Akka compute a suspicion level (phi) from the history of heartbeat arrival times. A node with normally jittery heartbeats is given more slack. The system then acts when suspicion crosses a threshold. It is a smarter, adaptive timeout.</p>
+
+  <h3>Cluster managers</h3>
+  <div class="grid2">
+    <div class="card"><h4>ZooKeeper</h4><p>From your notes: "manages a cluster of machines". It is a small, strongly consistent store for configuration, leader election, locks and membership, built on the ZAB consensus protocol. Used by HBase, older Kafka, Hadoop.</p></div>
+    <div class="card"><h4>etcd</h4><p>A Raft based key value store with the same role. It is the brain of Kubernetes, holding all cluster state.</p></div>
+    <div class="card"><h4>Kubernetes</h4><p>From your notes: used to manage a cluster of containers. It schedules containers onto machines, restarts failed ones via liveness probes, routes traffic via readiness probes, and scales them.</p></div>
+    <div class="card"><h4>Consul</h4><p>Service discovery plus health checking, using gossip for membership and Raft for its catalogue.</p></div>
+  </div>
+</section>
+
+<section class="topic" id="consensus">
+  <h2>Consensus and Raft, explained like a story</h2>
+  <p class="sub">How a group of machines agrees on one truth even while some of them fail.</p>
+
+  <p><strong>Consensus</strong> means getting several nodes to agree on a value, or a sequence of values, such that once decided it never changes, even when nodes crash and messages are delayed. It is the foundation of leader election, distributed locks, configuration stores and strongly consistent databases.</p>
+
+  <p>Why is it hard? Messages can be delayed indefinitely, nodes can crash and restart, and you cannot distinguish slow from dead. The famous FLP result shows that in a fully asynchronous system no algorithm can guarantee consensus if even one node may crash. Practical algorithms get around this with timeouts: they are always <em>safe</em> (never decide two different things) and are <em>live</em> (make progress) whenever the network behaves reasonably.</p>
+
+  <h3>Raft in three ideas</h3>
+  <div class="grid2">
+    <div class="card"><h4>1 · Terms and leader election</h4><p>Time is divided into numbered <strong>terms</strong>. Each node is a follower, candidate or leader. If a follower hears no heartbeat from a leader within a randomised timeout, it becomes a candidate, increments the term and asks for votes. Whoever gets a <strong>majority</strong> becomes leader for that term. Each node votes once per term.</p></div>
+    <div class="card"><h4>2 · Log replication</h4><p>Clients send writes only to the leader. The leader appends the entry to its log and sends it to followers. When a <strong>majority</strong> has stored it, the entry is <strong>committed</strong> and applied to the state machine, then the client gets success.</p></div>
+    <div class="card"><h4>3 · Safety</h4><p>A candidate can only win if its log is at least as up to date as a majority's, so a new leader always has every committed entry. Old leaders that wake up see a higher term and step down.</p></div>
+  </div>
+
+  <figure class="svg">
+    <svg viewBox="0 0 740 280" width="740" role="img" aria-label="Raft leader replicating a log entry to followers">
+      <defs><marker id="r7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--muted)"/></marker></defs>
+      <rect x="20" y="115" width="80" height="44" rx="8" style="fill:var(--paper);stroke:var(--ink);stroke-width:2"/>
+      <text x="60" y="142" text-anchor="middle" style="fill:var(--ink);font-size:13px">Client</text>
+      <circle cx="270" cy="137" r="48" style="fill:var(--brand-soft);stroke:var(--brand);stroke-width:3"/>
+      <text x="270" y="133" text-anchor="middle" style="fill:var(--brand-ink);font-weight:700;font-size:14px">Leader</text>
+      <text x="270" y="151" text-anchor="middle" style="fill:var(--brand-ink);font-size:12px">term 5</text>
+      <g style="fill:var(--paper);stroke:var(--green);stroke-width:2">
+        <circle cx="520" cy="45" r="32"/><circle cx="560" cy="137" r="32"/><circle cx="520" cy="230" r="32"/>
+      </g>
+      <g style="fill:var(--paper);stroke:var(--red);stroke-width:2;stroke-dasharray:4 3">
+        <circle cx="680" cy="190" r="30"/>
+      </g>
+      <g text-anchor="middle" style="font-size:12px;fill:var(--ink)">
+        <text x="520" y="49">F1 ✓</text><text x="560" y="141">F2 ✓</text><text x="520" y="234">F3 …</text><text x="680" y="194">F4 ✗</text>
+      </g>
+      <g style="stroke:var(--muted);stroke-width:1.6;fill:none">
+        <path d="M100 130 L218 130" marker-end="url(#r7)"/>
+        <path d="M312 115 L488 55" marker-end="url(#r7)"/>
+        <path d="M318 137 L526 137" marker-end="url(#r7)"/>
+        <path d="M312 160 L488 222" marker-end="url(#r7)"/>
+        <path d="M318 150 L650 188" marker-end="url(#r7)" style="stroke-dasharray:4 4"/>
+      </g>
+      <text x="160" y="120" text-anchor="middle" style="fill:var(--muted);font-size:12px">write x=7</text>
+      <text x="410" y="70" text-anchor="middle" style="fill:var(--muted);font-size:12px">AppendEntries</text>
+      <text x="370" y="270" text-anchor="middle" style="fill:var(--ink);font-size:13px">Leader + F1 + F2 = 3 of 5 nodes have it → majority → committed, reply OK to client</text>
+    </svg>
+    <figcaption>With 5 nodes, Raft keeps working while any 2 are down or slow.</figcaption>
+  </figure>
+
+  <table>
+    <thead><tr><th>Cluster size</th><th>Majority needed</th><th>Failures tolerated</th></tr></thead>
+    <tbody>
+      <tr><td>3</td><td>2</td><td>1</td></tr>
+      <tr><td>4</td><td>3</td><td>1 (no better than 3, so avoid even sizes)</td></tr>
+      <tr><td>5</td><td>3</td><td>2</td></tr>
+      <tr><td>7</td><td>4</td><td>3 (but every write waits on more nodes)</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Paxos and friends</h3>
+  <p><strong>Paxos</strong> (Leslie Lamport) came first and is proven correct, but famously hard to understand and implement; Google's Chubby lock service uses it. <strong>Raft</strong> was designed in 2014 specifically to be understandable, and is used by etcd, Consul, CockroachDB, TiKV and Kafka's KRaft. <strong>ZAB</strong> powers ZooKeeper. In interviews you rarely implement these; you say "I will store this in etcd or ZooKeeper, which uses consensus, so the decision is consistent even if nodes fail."</p>
+</section>
+
+<section class="topic" id="split-brain">
+  <h2>Split brain, quorums, leader election and fencing tokens</h2>
+  <p class="sub">The nightmare of two leaders, and the tricks that prevent it.</p>
+
+  <p><strong>Split brain</strong> happens when a network partition divides a cluster and both halves believe they are in charge. Both accept writes, the data diverges, and merging it later can be impossible. Think of a company where the internet between two offices goes down and each office appoints its own CEO.</p>
+
+  <h3>Quorum: the majority rule</h3>
+  <p>The fix is requiring a <strong>majority</strong> (more than half the nodes) for any decision. Two disjoint groups cannot both contain a majority, so at most one side can elect a leader or commit writes. The minority side stops accepting writes: a deliberate choice of consistency over availability, which is CAP in action.</p>
+  <p>Leaderless stores like Cassandra use tunable quorums: with N replicas, write to W and read from R. If <strong>R + W &gt; N</strong>, every read overlaps at least one replica holding the latest write. With N = 3, using W = 2 and R = 2 is the classic balanced choice.</p>
+
+  <h3>Leader election patterns</h3>
+  <ul>
+    <li><strong>Consensus based:</strong> Raft elects a leader directly.</li>
+    <li><strong>Lease in a coordination service:</strong> create an ephemeral node in ZooKeeper or a key with a lease in etcd. Whoever holds it is the leader; if the leader dies, its session expires and the key disappears, so another node grabs it.</li>
+    <li><strong>Bully algorithm:</strong> the highest id alive wins. A classic textbook answer, fine to mention.</li>
+  </ul>
+
+  <h3>Fencing tokens: protecting against zombie leaders</h3>
+  <p>Here is the subtle trap. A leader holding a lease goes into a 30 second GC pause. Its lease expires, a new leader is elected, and then the old one wakes up still believing it is leader and writes to storage. Disaster. The fix is a <strong>fencing token</strong>: a number that increases every time a lease is granted. Every write to storage carries the token, and storage rejects any token lower than the highest it has seen.</p>
+  <pre class="diagram">Old leader gets lease  → token 33   ...  long GC pause ...
+New leader gets lease  → token 34   → write(token 34)  ✓ storage records 34
+Old leader wakes up                 → write(token 33)  ✗ rejected, 33 &lt; 34</pre>
+</section>
+
+<section class="topic" id="distributed-locks">
+  <h2>Distributed locks</h2>
+  <p class="sub">Making sure only one worker does a thing, across many machines.</p>
+
+  <p>On one machine a mutex is easy. Across machines you need a shared authority. Typical needs: only one worker processes a given order, only one instance runs the nightly job, only one user can book seat 14C.</p>
+
+  <table>
+    <thead><tr><th>Approach</th><th>How</th><th>Safety</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>Database row lock</td><td><code>SELECT ... FOR UPDATE</code> or a unique constraint</td><td>Strong within one database</td><td>Often the simplest and best answer for booking systems</td></tr>
+      <tr><td>Redis single node</td><td><code>SET lock:order42 &lt;uuid&gt; NX PX 30000</code>, release only if the value matches</td><td>Good for efficiency, weak for correctness</td><td>Lost if Redis fails over before replicating the key</td></tr>
+      <tr><td>Redlock</td><td>Acquire the lock on a majority of 5 independent Redis nodes</td><td>Debated</td><td>Relies on timing assumptions; Martin Kleppmann's critique: pauses and clock jumps can break it. Use fencing tokens if correctness matters.</td></tr>
+      <tr><td>ZooKeeper / etcd</td><td>Ephemeral sequential nodes or leases backed by consensus</td><td>Strong</td><td>Natural fencing token via the node's version or revision number</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>Ask yourself which kind of lock you need. If a duplicate run only wastes work (two workers resize the same image), a Redis lock with a TTL is fine. If a duplicate run corrupts data or moves money, use a consensus backed lock plus fencing tokens, or better, design the operation to be idempotent so the lock is just an optimisation.</p>
+  </div>
+
+  <div class="callout warn"><strong>Common mistake</strong>
+    <p>Forgetting the TTL. A lock without an expiry held by a crashed process stays locked forever. And with a TTL, always use a unique value per holder, so a slow process does not delete a lock that has since been taken by someone else.</p>
+  </div>
+</section>
+
+<section class="topic" id="distributed-transactions">
+  <h2>Distributed transactions: two phase commit and sagas</h2>
+  <p class="sub">ACID is easy in one database. Across services it becomes an engineering problem.</p>
+
+  <p>Booking a holiday touches a flight service, a hotel service and a payment service, each with its own database. You want all three to happen, or none of them. How?</p>
+
+  <h3>Two phase commit (2PC)</h3>
+  <p>A <strong>coordinator</strong> runs the show in two rounds.</p>
+  <ol>
+    <li><strong>Prepare:</strong> coordinator asks every participant "can you commit?" Each one does the work, locks the rows, writes it durably, and votes yes or no.</li>
+    <li><strong>Commit:</strong> if all voted yes, the coordinator says commit; if anyone said no, it says abort to everyone.</li>
+  </ol>
+
+  <figure class="svg">
+    <svg viewBox="0 0 740 300" width="740" role="img" aria-label="Two phase commit sequence">
+      <defs><marker id="t7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--muted)"/></marker></defs>
+      <g style="fill:var(--paper);stroke-width:2">
+        <rect x="40" y="15" width="130" height="34" rx="8" style="stroke:var(--brand)"/>
+        <rect x="300" y="15" width="130" height="34" rx="8" style="stroke:var(--green)"/>
+        <rect x="560" y="15" width="130" height="34" rx="8" style="stroke:var(--green)"/>
+      </g>
+      <g text-anchor="middle" style="fill:var(--ink);font-size:13px;font-weight:600">
+        <text x="105" y="37">Coordinator</text><text x="365" y="37">Flight DB</text><text x="625" y="37">Hotel DB</text>
+      </g>
+      <g style="stroke:var(--line);stroke-width:2;stroke-dasharray:4 4"><line x1="105" y1="50" x2="105" y2="290"/><line x1="365" y1="50" x2="365" y2="290"/><line x1="625" y1="50" x2="625" y2="290"/></g>
+      <g style="stroke:var(--brand);stroke-width:1.8;fill:none">
+        <path d="M105 80 L360 80" marker-end="url(#t7)"/><path d="M105 95 L620 95" marker-end="url(#t7)"/>
+      </g>
+      <g style="stroke:var(--green);stroke-width:1.8;fill:none">
+        <path d="M365 130 L110 130" marker-end="url(#t7)"/><path d="M625 145 L110 145" marker-end="url(#t7)"/>
+      </g>
+      <g style="stroke:var(--brand);stroke-width:1.8;fill:none">
+        <path d="M105 210 L360 210" marker-end="url(#t7)"/><path d="M105 225 L620 225" marker-end="url(#t7)"/>
+      </g>
+      <g style="stroke:var(--green);stroke-width:1.8;fill:none">
+        <path d="M365 260 L110 260" marker-end="url(#t7)"/><path d="M625 275 L110 275" marker-end="url(#t7)"/>
+      </g>
+      <g style="font-size:12px;fill:var(--ink)">
+        <text x="200" y="74">PREPARE</text><text x="200" y="124">vote YES (rows locked)</text>
+        <text x="200" y="204">COMMIT</text><text x="200" y="254">ACK</text>
+      </g>
+      <text x="20" y="178" style="fill:var(--red);font-size:12px;font-weight:600">If the coordinator crashes here, participants voted YES, hold locks, and cannot decide alone: they are blocked.</text>
+      <g style="font-size:12px;fill:var(--muted);font-weight:700"><text x="680" y="110">Phase 1</text><text x="680" y="245">Phase 2</text></g>
+    </svg>
+    <figcaption>2PC gives atomicity, but a coordinator crash at the wrong moment leaves everyone waiting with locks held.</figcaption>
+  </figure>
+
+  <p><strong>Problems with 2PC:</strong> it is <em>blocking</em> (as the diagram shows), locks are held across network round trips which kills throughput, and every participant must support the protocol (XA transactions). <strong>Three phase commit</strong> adds a "pre commit" round to reduce blocking, but it assumes a well behaved network and is rarely used in practice. Modern systems like Spanner run 2PC on top of Raft groups, so the coordinator itself is replicated and cannot simply vanish.</p>
+
+  <h3>Sagas: the microservices answer</h3>
+  <p>A <strong>saga</strong> breaks the big transaction into a sequence of local transactions, each in one service. If a step fails, you run <strong>compensating actions</strong> for the steps already done, in reverse order. You give up isolation (others can see intermediate states) in exchange for availability and no global locks.</p>
+
+  <table>
+    <thead><tr><th>Step</th><th>Action</th><th>Compensation if a later step fails</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Create booking as PENDING</td><td>Mark booking CANCELLED</td></tr>
+      <tr><td>2</td><td>Reserve flight seat</td><td>Release seat</td></tr>
+      <tr><td>3</td><td>Reserve hotel room</td><td>Release room</td></tr>
+      <tr><td>4</td><td>Charge card ✗ declined</td><td>(nothing to undo)</td></tr>
+      <tr><td></td><td colspan="2">Result: run compensations 3, 2, 1 in reverse. Customer sees "payment declined", nothing stays reserved.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="grid2">
+    <div class="card"><h4>Choreographed saga</h4><p>Each service listens for events and emits the next one: <code>FlightReserved</code> triggers the hotel service, <code>PaymentFailed</code> triggers releases. Loose coupling, but the flow is scattered across services.</p></div>
+    <div class="card"><h4>Orchestrated saga</h4><p>A saga orchestrator (for example a Temporal workflow) calls each step and the compensations. The whole story lives in one readable place. Usually preferred for complex flows.</p></div>
+  </div>
+
+  <div class="callout warn"><strong>Common mistake</strong>
+    <p>Forgetting that compensations can fail too, and that every step and compensation may be retried. All saga steps must be idempotent, and compensations need retries until they succeed. Some things cannot be undone (an email already sent), so put those steps last, or compensate semantically ("sorry, your booking was cancelled").</p>
+  </div>
+</section>
+
+<section class="topic" id="probabilistic">
+  <h2>Probabilistic data structures and anti entropy</h2>
+  <p class="sub">Trade a tiny bit of accuracy for enormous savings in memory.</p>
+
+  <h3>Bloom filter</h3>
+  <p>A Bloom filter answers "have I seen this before?" using a bit array and k hash functions. To add an item, hash it k times and set those bits. To check, look at those k bits: if any is 0, the item is <strong>definitely not</strong> present; if all are 1, it is <strong>probably</strong> present. False positives happen, false negatives never do. You also cannot delete items from a basic Bloom filter.</p>
+
+  <figure class="svg">
+    <svg viewBox="0 0 720 170" width="720" role="img" aria-label="Bloom filter bit array">
+      <defs><marker id="bf7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--muted)"/></marker></defs>
+      <g style="stroke:var(--ink);stroke-width:1">
+        <rect x="60" y="100" width="40" height="36" style="fill:var(--paper)"/><rect x="100" y="100" width="40" height="36" style="fill:var(--brand-soft)"/><rect x="140" y="100" width="40" height="36" style="fill:var(--paper)"/><rect x="180" y="100" width="40" height="36" style="fill:var(--paper)"/><rect x="220" y="100" width="40" height="36" style="fill:var(--brand-soft)"/><rect x="260" y="100" width="40" height="36" style="fill:var(--paper)"/><rect x="300" y="100" width="40" height="36" style="fill:var(--paper)"/><rect x="340" y="100" width="40" height="36" style="fill:var(--brand-soft)"/><rect x="380" y="100" width="40" height="36" style="fill:var(--paper)"/><rect x="420" y="100" width="40" height="36" style="fill:var(--paper)"/><rect x="460" y="100" width="40" height="36" style="fill:var(--brand-soft)"/><rect x="500" y="100" width="40" height="36" style="fill:var(--paper)"/><rect x="540" y="100" width="40" height="36" style="fill:var(--brand-soft)"/><rect x="580" y="100" width="40" height="36" style="fill:var(--paper)"/>
+      </g>
+      <g text-anchor="middle" style="font-size:13px;fill:var(--ink)">
+        <text x="80" y="123">0</text><text x="120" y="123">1</text><text x="160" y="123">0</text><text x="200" y="123">0</text><text x="240" y="123">1</text><text x="280" y="123">0</text><text x="320" y="123">0</text><text x="360" y="123">1</text><text x="400" y="123">0</text><text x="440" y="123">0</text><text x="480" y="123">1</text><text x="520" y="123">0</text><text x="560" y="123">1</text><text x="600" y="123">0</text>
+      </g>
+      <rect x="120" y="20" width="150" height="32" rx="8" style="fill:var(--green-soft);stroke:var(--green);stroke-width:2"/>
+      <text x="195" y="41" text-anchor="middle" style="fill:var(--green);font-size:13px;font-weight:600">add "a.com/page1"</text>
+      <rect x="420" y="20" width="160" height="32" rx="8" style="fill:var(--amber-soft);stroke:var(--amber);stroke-width:2"/>
+      <text x="500" y="41" text-anchor="middle" style="fill:var(--amber);font-size:13px;font-weight:600">check "b.com/x"</text>
+      <g style="stroke:var(--green);stroke-width:1.5;fill:none">
+        <path d="M160 52 L122 96" marker-end="url(#bf7)"/><path d="M200 52 L238 96" marker-end="url(#bf7)"/><path d="M240 52 L355 96" marker-end="url(#bf7)"/>
+      </g>
+      <g style="stroke:var(--amber);stroke-width:1.5;fill:none">
+        <path d="M470 52 L480 96" marker-end="url(#bf7)"/><path d="M500 52 L440 96" marker-end="url(#bf7)"/><path d="M540 52 L558 96" marker-end="url(#bf7)"/>
+      </g>
+      <text x="360" y="160" text-anchor="middle" style="fill:var(--muted);font-size:12px">bit 9 is 0, so "b.com/x" is definitely new · all three 1s would only mean "probably seen"</text>
+    </svg>
+    <figcaption>Three hash functions, fourteen bits. Real filters use millions of bits.</figcaption>
+  </figure>
+
+  <p><strong>In your web crawler:</strong> your Duplicate Finder needs to know if a URL was already crawled across billions of URLs. Storing every URL might take hundreds of gigabytes; a Bloom filter with a 1% false positive rate needs only about 9.6 bits per item, roughly 1.2 GB per billion URLs. A false positive just means occasionally skipping a page, which is acceptable. Other uses: Cassandra and other LSM tree databases skip reading SSTable files that definitely do not hold a key; Chrome once used one to check malicious URLs; Medium used them to avoid recommending articles you already read.</p>
+
+  <div class="grid2">
+    <div class="card"><h4>Count Min Sketch</h4><p>Estimates how often each item appears in a stream, using a small grid of counters and several hashes. It may overestimate, never underestimates. Perfect for "top trending hashtags" or heavy hitter detection.</p></div>
+    <div class="card"><h4>HyperLogLog</h4><p>Estimates the number of <em>distinct</em> items (unique visitors) with about 0.8% error using around 12 KB, no matter if there are thousands or billions. Redis has it built in as <code>PFADD</code> and <code>PFCOUNT</code>.</p></div>
+    <div class="card"><h4>Merkle tree</h4><p>A tree of hashes where each parent hashes its children. Two replicas compare root hashes; if they differ, they walk down only the differing branches to find the out of sync keys. Used by Cassandra and DynamoDB style stores for anti entropy, and by Git and blockchains.</p></div>
+    <div class="card"><h4>Skip list and others</h4><p>Not probabilistic in accuracy, but randomised: Redis sorted sets (leaderboards) use skip lists for fast ranked lookups.</p></div>
+  </div>
+
+  <h3>Keeping leaderless replicas in sync</h3>
+  <table>
+    <thead><tr><th>Technique</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Read repair</strong></td><td>On a read, the coordinator notices a replica returned an old version and writes the newest value back to it.</td></tr>
+      <tr><td><strong>Hinted handoff</strong></td><td>If a replica is down during a write, another node stores a "hint" and delivers the write when the replica returns.</td></tr>
+      <tr><td><strong>Sloppy quorum</strong></td><td>During failures, accept writes on healthy nodes outside the key's usual replica set, so writes stay available. Consistency guarantees weaken until hints are handed back.</td></tr>
+      <tr><td><strong>Anti entropy with Merkle trees</strong></td><td>A background process compares replicas and repairs differences, catching anything the other two missed.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="topic" id="geospatial">
+  <h2>Geospatial indexing: finding nearby drivers</h2>
+  <p class="sub">The heart of your Uber design, made precise.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>Every driver has a latitude and longitude that keeps updating, stored in a <strong>QuadTree data structure</strong> which helps in fast search of a driver's location and finding nearby drivers. You noted the trade off: updating the quadtree is slow, it might lead to adding more nodes, and is very expensive. So the strategy: drivers send lat/long every 4 seconds over socket.io to the Location Manager, which writes to <strong>Redis</strong>, and the quadtree is refreshed from it every 30 seconds for faster range queries, plus persistent storage.</p>
+  </div>
+
+  <p>The core problem: "find all drivers within 2 km of this point" over millions of moving points. A plain SQL query on latitude and longitude scans way too much. We need a spatial index.</p>
+
+  <h3>Geohash</h3>
+  <p>Geohash slices the world into a grid and gives each cell a short string. Each extra character makes the cell smaller. Points that share a prefix are usually close together, which turns a 2D search into a simple string prefix lookup that any key value store or B tree can do.</p>
+  <table>
+    <thead><tr><th>Geohash length</th><th>Approximate cell size</th></tr></thead>
+    <tbody>
+      <tr><td>4</td><td>39 km × 19.5 km</td></tr>
+      <tr><td>5</td><td>4.9 km × 4.9 km</td></tr>
+      <tr><td>6</td><td>1.2 km × 0.6 km</td></tr>
+      <tr><td>7</td><td>153 m × 153 m</td></tr>
+    </tbody>
+  </table>
+  <p>The edge problem: two points either side of a cell border can have totally different prefixes. The standard fix is to search the target cell <strong>plus its 8 neighbours</strong>. Redis implements this with <code>GEOADD</code> and <code>GEOSEARCH</code>.</p>
+
+  <h3>Quadtree</h3>
+  <p>A quadtree starts with one square covering the map and splits any square that has too many points (say more than 100 drivers) into four children. Dense cities get tiny cells, empty oceans stay as one big cell, so search effort adapts to density. The downside is exactly what you noticed: with drivers moving every few seconds, constantly moving points between nodes and splitting or merging cells is expensive. Hence your trade off of fast writes into Redis and periodic rebuilds of the quadtree.</p>
+
+  <pre class="diagram">┌───────────────┬───────────────┐
+│               │  ┌─────┬─────┐│
+│   few points  │  │ ••  │ •   ││   dense downtown cell
+│   (one leaf)  │  ├──┬──┼─────┤│   split again and again
+│               │  │••│• │ ••• ││
+├───────────────┼──┴──┴──┴─────┤│
+│               │               │
+│   ocean       │   suburbs     │
+└───────────────┴───────────────┘</pre>
+
+  <h3>S2 and H3</h3>
+  <p>Google's <strong>S2</strong> maps the sphere onto a cube and uses a space filling curve to give each cell a 64 bit id, avoiding geohash's distortions near the poles. Uber built <strong>H3</strong>, a hexagonal grid: hexagons have uniform neighbour distances, which makes "nearby" and surge pricing zones cleaner. Naming H3 in an Uber design is a nice touch.</p>
+
+  <div class="callout tip"><strong>Interview tip</strong>
+    <p>For a ride hailing or food delivery design, say: "Driver location updates are write heavy and ephemeral, so I keep them in memory keyed by geohash or H3 cell in Redis, sharded by region. To match, I look up the rider's cell and its neighbours, rank candidates by ETA, not straight line distance, and offer the ride to the best one."</p>
+  </div>
+</section>
+
+<section class="topic" id="resilience">
+  <h2>Resilience patterns: failing gracefully</h2>
+  <p class="sub">Everything fails. The question is whether it fails quietly or takes the whole system with it.</p>
+
+  <div class="grid2">
+    <div class="card"><h4>Timeouts</h4><p>Every network call needs one. Without it, a hung dependency ties up your threads forever, which is how the cascading failure from Phase 6 begins. Set it from the dependency's p99 latency plus margin.</p></div>
+    <div class="card"><h4>Retries with backoff and jitter</h4><p>Retry only transient errors and only idempotent operations. Wait 100 ms, 200 ms, 400 ms with randomness so clients do not stampede. Cap total attempts and use a retry budget.</p></div>
+    <div class="card"><h4>Bulkhead</h4><p>Named after ship compartments: isolate resources (separate thread pools or connection pools per dependency) so one slow dependency cannot drain the pool everyone else needs.</p></div>
+    <div class="card"><h4>Graceful degradation</h4><p>When recommendations are down, show popular items instead of an error. Netflix famously falls back to generic rows when personalisation fails.</p></div>
+    <div class="card"><h4>Load shedding</h4><p>When overloaded, reject some requests quickly (HTTP 503 or 429), prioritising important traffic like checkout over less important traffic like analytics.</p></div>
+    <div class="card"><h4>Rate limiting</h4><p>Cap each client's request rate with token bucket or sliding window counters, protecting the system from abuse and accidental floods.</p></div>
+  </div>
+
+  <h3>Circuit breaker</h3>
+  <p>Like the breaker in your house: if something keeps failing, stop sending current to it for a while, so it can recover and you stop wasting effort.</p>
+
+  <figure class="svg">
+    <svg viewBox="0 0 720 240" width="720" role="img" aria-label="Circuit breaker state machine">
+      <defs><marker id="cb7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--muted)"/></marker></defs>
+      <g style="stroke-width:3">
+        <circle cx="110" cy="120" r="62" style="fill:var(--green-soft);stroke:var(--green)"/>
+        <circle cx="360" cy="120" r="62" style="fill:var(--red-soft);stroke:var(--red)"/>
+        <circle cx="610" cy="120" r="62" style="fill:var(--amber-soft);stroke:var(--amber)"/>
+      </g>
+      <g text-anchor="middle" style="font-weight:700;font-size:15px">
+        <text x="110" y="116" style="fill:var(--green)">CLOSED</text><text x="360" y="116" style="fill:var(--red)">OPEN</text><text x="610" y="116" style="fill:var(--amber)">HALF OPEN</text>
+      </g>
+      <g text-anchor="middle" style="font-size:11px;fill:var(--ink)">
+        <text x="110" y="136">calls flow normally</text><text x="360" y="136">fail fast, no calls</text><text x="610" y="136">let a few test calls</text>
+      </g>
+      <g style="stroke:var(--muted);stroke-width:1.8;fill:none">
+        <path d="M160 85 Q 235 40 310 85" marker-end="url(#cb7)"/>
+        <path d="M410 85 Q 485 40 560 85" marker-end="url(#cb7)"/>
+        <path d="M560 160 Q 485 205 410 160" marker-end="url(#cb7)"/>
+        <path d="M580 175 Q 360 260 140 175" marker-end="url(#cb7)"/>
+      </g>
+      <g text-anchor="middle" style="font-size:12px;fill:var(--ink)">
+        <text x="235" y="40">failure rate above 50%</text>
+        <text x="485" y="40">after 30 s cooldown</text>
+        <text x="485" y="210">test call fails</text>
+        <text x="360" y="236">test calls succeed → close again</text>
+      </g>
+    </svg>
+    <figcaption>Fail fast while a dependency is sick, probe gently, recover automatically.</figcaption>
+  </figure>
+
+  <p>While open, the caller returns a fallback immediately (cached data, a default, or a friendly error) instead of waiting on timeouts. Libraries: Resilience4j (Java), Polly (.NET), and service meshes like Istio and Envoy provide this at the network layer.</p>
+
+  <div class="callout warn"><strong>Common mistake</strong>
+    <p>Retries at every layer. If the app retries 3 times, the gateway retries 3 times and the client retries 3 times, one user click becomes 27 calls to a struggling service. Retry in one place, ideally close to the client, and respect circuit breakers.</p>
+  </div>
+</section>
+
+<section class="topic" id="observability">
+  <h2>Observability, SLIs, SLOs and SLAs</h2>
+  <p class="sub">If you cannot see it, you cannot run it.</p>
+
+  <h3>The three pillars</h3>
+  <table>
+    <thead><tr><th>Pillar</th><th>What it is</th><th>Answers</th><th>Tools</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Logs</strong></td><td>Timestamped records of discrete events, ideally structured JSON with a request id</td><td>"What exactly happened for this request?"</td><td>ELK stack, Loki, Splunk, CloudWatch</td></tr>
+      <tr><td><strong>Metrics</strong></td><td>Numeric time series: counters, gauges, histograms</td><td>"Is the system healthy right now? Is latency trending up?"</td><td>Prometheus, Grafana, Datadog</td></tr>
+      <tr><td><strong>Traces</strong></td><td>The path of one request across many services, with timing for each hop (spans)</td><td>"Which service made this request slow?"</td><td>OpenTelemetry, Jaeger, Zipkin</td></tr>
+    </tbody>
+  </table>
+
+  <p>Two handy metric checklists: <strong>RED</strong> for services (Rate, Errors, Duration) and <strong>USE</strong> for resources (Utilisation, Saturation, Errors). Google's <strong>four golden signals</strong> are latency, traffic, errors and saturation. Always look at latency percentiles (p50, p95, p99), not averages, because averages hide the unhappy users.</p>
+
+  <h3>SLI, SLO, SLA and error budgets</h3>
+  <div class="grid2">
+    <div class="card"><h4>SLI · indicator</h4><p>A measured number. "Percentage of requests completed successfully in under 300 ms."</p></div>
+    <div class="card"><h4>SLO · objective</h4><p>An internal target for the SLI. "99.9% over 30 days."</p></div>
+    <div class="card"><h4>SLA · agreement</h4><p>A contract with customers, with penalties (like credits) if broken. Usually looser than the SLO, say 99.5%, so you have a buffer.</p></div>
+    <div class="card"><h4>Error budget</h4><p>100% minus SLO. At 99.9%, you may "spend" about 43 minutes of failure per month. Budget left? Ship features. Budget gone? Freeze risky deploys and fix reliability.</p></div>
+  </div>
+  <div class="callout note"><strong>From your notes</strong>
+    <p>Your availability table connects directly here: 99% means about 3.65 days down per year, 99.9% about 8.76 hours, 99.99% about 52.6 minutes and 99.999% about 5.26 minutes. Those "nines" are SLO targets.</p>
+  </div>
+</section>
+
+<section class="topic" id="security">
+  <h2>Security essentials for system design</h2>
+  <p class="sub">You do not need to be a security engineer, but you must not design something unsafe.</p>
+
+  <div class="callout note"><strong>From your notes</strong>
+    <p>Security appears as a non functional requirement in almost every design you wrote (web crawler, chat app), and your chat app lists <strong>message encryption</strong> as an additional requirement. You also noted monoliths are easier and cheaper to secure as all resources are in one place, while SOA makes security more complex and expensive.</p>
+  </div>
+
+  <h3>Authentication versus authorization</h3>
+  <p><strong>Authentication</strong> asks "who are you?" (password, OTP, passkey). <strong>Authorization</strong> asks "what are you allowed to do?" (roles, permissions, ownership checks). A hotel analogy: the front desk checks your ID (authentication), your key card only opens your room (authorization).</p>
+
+  <h3>Sessions versus JWT</h3>
+  <table>
+    <thead><tr><th></th><th>Server side session</th><th>JWT (JSON Web Token)</th></tr></thead>
+    <tbody>
+      <tr><td>What the client holds</td><td>A random session id in a cookie</td><td>A signed token containing user id, roles, expiry</td></tr>
+      <tr><td>Server lookup per request</td><td>Yes, in a session store like Redis</td><td>No, just verify the signature</td></tr>
+      <tr><td>Fits stateless services?</td><td>Needs a shared store (or sticky sessions)</td><td>Yes, any instance can verify it</td></tr>
+      <tr><td>Revoking access</td><td>Easy: delete the session</td><td>Hard until expiry; use short lived access tokens plus refresh tokens or a denylist</td></tr>
+    </tbody>
+  </table>
+
+  <h3>OAuth 2.0 and OpenID Connect</h3>
+  <p><strong>OAuth 2.0</strong> is about <em>delegated authorization</em>: letting an app act on your behalf without giving it your password. <strong>OpenID Connect</strong> adds an identity layer on top, which is what powers "Sign in with Google". The most common flow is authorization code with PKCE:</p>
+  <div class="flow">
+    <span class="box">User clicks "Sign in with Google"</span><span class="arrow">→</span>
+    <span class="box alt">Google login and consent</span><span class="arrow">→ code →</span>
+    <span class="box">App backend</span><span class="arrow">code + verifier →</span>
+    <span class="box alt">Google token endpoint</span><span class="arrow">→</span>
+    <span class="box store">access token + ID token</span>
+  </div>
+
+  <h3>Encryption</h3>
+  <ul>
+    <li><strong>In transit:</strong> TLS (HTTPS) everywhere. Often terminated at the load balancer; use mutual TLS between internal services in zero trust setups.</li>
+    <li><strong>At rest:</strong> disks, databases and backups encrypted, with keys in a KMS (AWS KMS, Google Cloud KMS) and envelope encryption.</li>
+    <li><strong>End to end:</strong> WhatsApp uses the Signal protocol so only the sender and recipient devices hold the keys. The server just relays ciphertext it cannot read. Trade off: the server cannot search or moderate message content, and multi device sync gets harder.</li>
+    <li><strong>Passwords:</strong> never encrypted, always hashed with a slow salted algorithm like bcrypt, scrypt or Argon2.</li>
+  </ul>
+
+  <h3>Secrets and the edge</h3>
+  <ul>
+    <li><strong>Secrets management:</strong> keep API keys and DB passwords in Vault or a cloud secrets manager, never in code or images. Rotate them.</li>
+    <li><strong>DDoS protection:</strong> absorb floods at the edge with CDNs and services like Cloudflare or AWS Shield, add a WAF for malicious patterns, rate limit per IP and per user, and use autoscaling plus load shedding behind it.</li>
+    <li><strong>API gateway duties:</strong> authentication, rate limiting, input validation and request size limits in one place.</li>
+    <li><strong>Least privilege:</strong> each service gets only the permissions it needs.</li>
+  </ul>
+</section>
+
+<section class="topic" id="recap">
+  <h2>Recap and practice questions</h2>
+  <p class="sub">These are the questions that show up in senior and staff rounds.</p>
+
+  <div class="recap">
+    <h3>What you should now be able to explain</h3>
+    <ul>
+      <li>Wall clocks drift; use logical clocks, sequence numbers or time sortable ids for ordering.</li>
+      <li>Snowflake ids: 41 bit timestamp, 10 bit machine, 12 bit sequence; sortable and coordination free.</li>
+      <li>Heartbeats, readiness and liveness checks and gossip detect failures; ZooKeeper, etcd and Kubernetes manage clusters.</li>
+      <li>Raft elects a leader per term and commits entries once a majority stores them.</li>
+      <li>Majority quorums prevent split brain; fencing tokens stop zombie leaders.</li>
+      <li>2PC is atomic but blocking; sagas use local transactions plus compensations.</li>
+      <li>Bloom filters, Count Min Sketch, HyperLogLog and Merkle trees trade accuracy or work for memory.</li>
+      <li>Geohash, quadtrees, S2 and H3 power "nearby" queries.</li>
+      <li>Timeouts, retries with jitter, circuit breakers, bulkheads and load shedding contain failures.</li>
+      <li>Logs, metrics and traces; SLIs feed SLOs, SLAs are contracts, error budgets govern risk.</li>
+      <li>AuthN vs AuthZ, sessions vs JWT, OAuth and OIDC, TLS, encryption at rest and end to end.</li>
+    </ul>
+  </div>
+
+  <details class="qa"><summary>Design an id generator for a chat app with billions of messages per day. Ids must be unique and roughly time ordered.</summary><div class="ans"><p>Use a Snowflake style 64 bit id: 41 bits of milliseconds since a custom epoch, 10 bits of machine id assigned via ZooKeeper or configuration, and a 12 bit per millisecond sequence. Each generator runs locally inside the chat servers, so there is no network hop. Handle clock going backwards by waiting or refusing. For strict per conversation ordering, also keep a per conversation sequence number assigned by the conversation's owning server.</p></div></details>
+
+  <details class="qa"><summary>Why does a Raft cluster usually have an odd number of nodes?</summary><div class="ans"><p>Because tolerance depends on the majority. A 4 node cluster needs 3 for a majority and tolerates 1 failure, same as a 3 node cluster, while adding more nodes to wait on for every write. 5 nodes tolerate 2 failures. Odd sizes give the best fault tolerance per node.</p></div></details>
+
+  <details class="qa"><summary>What is split brain and how do you prevent it?</summary><div class="ans"><p>When a network partition makes two groups of nodes each think they are the leader and both accept writes, causing divergent data. Prevent it by requiring a majority quorum for leadership and writes, so only one side can proceed, and use fencing tokens so a stale leader's writes are rejected by storage.</p></div></details>
+
+  <details class="qa"><summary>Is a Redis lock safe enough to stop double booking a cinema seat?</summary><div class="ans"><p>Not on its own for correctness. A failover or a long GC pause can let two holders believe they own the lock. Use the database as the source of truth: a unique constraint on (show_id, seat_id) or a conditional update like <code>UPDATE seats SET held_by = ? WHERE id = ? AND held_by IS NULL</code>. A Redis lock can still be used as a fast first filter with a short TTL for temporary holds.</p></div></details>
+
+  <details class="qa"><summary>Two phase commit or saga for an e commerce order across Order, Payment and Inventory services?</summary><div class="ans"><p>A saga. 2PC holds locks across services, blocks if the coordinator fails, and requires every service's datastore to support it, which hurts availability and throughput. A saga runs local transactions with compensations (release inventory, refund payment), accepts temporary inconsistency, and is usually orchestrated for clarity. Each step must be idempotent.</p></div></details>
+
+  <details class="qa"><summary>How would your web crawler avoid recrawling billions of URLs it has already seen, without huge memory?</summary><div class="ans"><p>Normalise each URL, then check a Bloom filter. If it says "definitely not seen", enqueue the URL and add it. If it says "probably seen", skip. At 1% false positives you need about 1.2 GB per billion URLs, and a false positive only means rarely missing a page. For content duplicates, compare hashes or SimHash fingerprints of page content in a key value store.</p></div></details>
+
+  <details class="qa"><summary>Explain how you would find the 10 nearest available drivers to a rider.</summary><div class="ans"><p>Drivers send locations every few seconds to a location service that stores them in Redis keyed by geohash or H3 cell, sharded by city. For a rider, compute their cell and the neighbouring cells, fetch available drivers in those cells, widen the ring if too few are found, then rank by estimated arrival time from the routing engine rather than straight line distance. Quadtrees work too but are expensive to update at high write rates, so rebuild them periodically.</p></div></details>
+
+  <details class="qa"><summary>A downstream service is timing out and your service's latency is exploding. What patterns help?</summary><div class="ans"><p>Set tight timeouts so threads are freed quickly, wrap the call in a circuit breaker that opens after repeated failures and returns a fallback, isolate it with a bulkhead (its own connection or thread pool), retry only idempotent calls with exponential backoff and jitter and a capped budget, and shed load if you are still saturated. Monitor with traces to confirm the culprit.</p></div></details>
+
+  <details class="qa"><summary>What is the difference between an SLO and an SLA, and what is an error budget?</summary><div class="ans"><p>An SLO is an internal reliability target on a measured indicator (99.9% of requests succeed within 300 ms). An SLA is an external contract with penalties, usually set looser than the SLO. The error budget is the allowed unreliability, 100% minus the SLO; teams can spend it on risky launches and must slow down when it is exhausted.</p></div></details>
+
+  <details class="qa"><summary>Sessions or JWTs for a horizontally scaled API? What about logout?</summary><div class="ans"><p>JWTs suit stateless horizontally scaled services because any instance can verify the signature without a lookup. Keep access tokens short lived (minutes) and use refresh tokens stored server side so logout or revocation works by deleting the refresh token, optionally with a small denylist for urgent revocation. Server side sessions in Redis are also perfectly fine and make revocation trivial.</p></div></details>
+
+  <details class="qa"><summary>Why can't you just sort events from different servers by their timestamps?</summary><div class="ans"><p>Server clocks drift and NTP corrections can even move them backwards, so an event that happened later can carry an earlier timestamp. For causality use Lamport or vector clocks, for ordering within an entity use a sequence number from a single owner, and for globally consistent timestamps use systems with bounded clock uncertainty such as Spanner's TrueTime or hybrid logical clocks.</p></div></details>
+
+  <details class="qa"><summary>How does WhatsApp end to end encryption change the system design?</summary><div class="ans"><p>Servers store and forward only ciphertext, so the server cannot index, search or moderate content; key exchange happens through a key directory where devices publish public keys; each device has its own keys so multi device support means encrypting per device; and backups must be encrypted client side. Metadata like who messaged whom and when still exists server side and must be protected.</p></div></details>
+</section>
+
+</main>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>
